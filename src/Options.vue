@@ -1,6 +1,6 @@
 <script setup>
 import { invoke } from '@tauri-apps/api/core';
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { h, computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { inFrench, t } from './lang.js';
 
 const PAGES = { dictation: 'Dictation', microphone: 'Microphone', models: 'Models', claude: 'Claude', look: 'Appearance', app: 'App' };
@@ -64,6 +64,13 @@ function keyName(code) {
   return KEYS[code];
 }
 const pretty = (shortcut) => shortcut.split('+').map((k) => o.value.printed[k]?.toUpperCase() ?? t(NAMES[k] ?? k.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num '))).join(' + ');
+// The shortcut of a target or, when it has none, the one to press twice.
+const Key = ({ name }) => {
+  const other = name === 'claude_shortcut' ? 'field_shortcut' : 'claude_shortcut';
+  if (`${config.value.doubled}_shortcut` === name) return h('span', { class: 'twice' }, t('{0}, twice', pretty(config.value[other])));
+  return h('button', { type: 'button', class: ['key', { wait: waiting.value === name }], onClick: () => listenFor(name) }, waiting.value === name ? t('Press it…') : pretty(config.value[name]));
+};
+Key.props = ['name'];
 async function listenFor(name) {
   if (waiting.value) return stopListening();
   waiting.value = name;
@@ -291,8 +298,8 @@ onUnmounted(() => clearInterval(polling));
       <h1>{{ t('Your two shortcuts') }}</h1>
       <p class="lead">{{ t('Hold a shortcut while you speak. Click it to change it.') }}</p>
       <div>
-        <div class="row"><b>{{ t('Dictate to Claude') }}</b><button type="button" class="key" :class="{ wait: waiting === 'claude_shortcut' }" @click="listenFor('claude_shortcut')">{{ waiting === 'claude_shortcut' ? t('Press it…') : pretty(config.claude_shortcut) }}</button></div>
-        <div class="row"><b>{{ t('Dictate into the active field') }}</b><button type="button" class="key" :class="{ wait: waiting === 'field_shortcut' }" @click="listenFor('field_shortcut')">{{ waiting === 'field_shortcut' ? t('Press it…') : pretty(config.field_shortcut) }}</button></div>
+        <div class="row"><b>{{ t('Dictate to Claude') }}</b><Key name="claude_shortcut" /></div>
+        <div class="row"><b>{{ t('Dictate into the active field') }}</b><Key name="field_shortcut" /></div>
         <div class="row"><b>{{ t('Start with Windows') }}</b><button type="button" class="switch" role="switch" :aria-checked="startup" :aria-label="t('Start with Windows')" @click="startup = !startup"></button></div>
       </div>
     </template>
@@ -322,10 +329,12 @@ onUnmounted(() => clearInterval(polling));
       <template v-if="page === 'dictation'">
         <p class="lead">{{ t('The shortcuts work everywhere, even over a full-screen app.') }}</p>
         <section class="group"><h2>{{ t('Shortcuts') }}</h2>
+          <div class="row"><div><b>{{ t('One shortcut or two') }}</b><p>{{ config.doubled === 'no' ? t('Each has its own.') : config.press === 'hold' ? t('To double it, tap once, then press again and hold while you speak.') : t('To double it, press twice quickly.') }}</p></div>
+            <select :value="config.doubled" :aria-label="t('One shortcut or two')" @change="set({ doubled: $event.target.value })"><option v-for="[v, name] in [['no', 'Two shortcuts'], ['claude', 'One, doubled for Claude'], ['field', 'One, doubled for the active field']]" :key="v" :value="v">{{ t(name) }}</option></select></div>
           <div class="row"><div><b>{{ t('Dictate to Claude') }}</b><p>{{ t('The text goes to the chosen session, once you agree.') }}</p></div>
-            <button type="button" class="key" :class="{ wait: waiting === 'claude_shortcut' }" @click="listenFor('claude_shortcut')">{{ waiting === 'claude_shortcut' ? t('Press it…') : pretty(config.claude_shortcut) }}</button></div>
+            <Key name="claude_shortcut" /></div>
           <div class="row"><div><b>{{ t('Dictate into the active field') }}</b><p>{{ t('The text is typed where the cursor is.') }}</p></div>
-            <button type="button" class="key" :class="{ wait: waiting === 'field_shortcut' }" @click="listenFor('field_shortcut')">{{ waiting === 'field_shortcut' ? t('Press it…') : pretty(config.field_shortcut) }}</button></div>
+            <Key name="field_shortcut" /></div>
           <div class="row"><div><b>{{ t('How to dictate') }}</b><p>{{ config.press === 'hold' ? t('You hold the key while you speak.') : t('One press to start, one press to finish.') }}</p></div>
             <div class="seg" role="group" :aria-label="t('How to dictate')"><button v-for="[v, name] in [['hold', 'Hold'], ['toggle', 'Press']]" :key="v" type="button" :aria-pressed="config.press === v" @click="set({ press: v })">{{ t(name) }}</button></div></div>
         </section>

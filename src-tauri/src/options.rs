@@ -99,11 +99,13 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
 
 /// Replaces the shortcuts in use by those of the settings.
 pub fn listen_to(app: &AppHandle, shortcuts: &Shortcuts, config: &Config) -> Result<(), String> {
-    let wanted = [
+    let mut wanted = vec![
         (parse_shortcut(&config.claude_shortcut)?, Target::Claude),
         (parse_shortcut(&config.field_shortcut)?, Target::Field),
     ];
-    if wanted[0].0 == wanted[1].0 {
+    if let Some(doubled) = Target::doubled(config) {
+        wanted.retain(|(_, target)| *target != doubled);
+    } else if wanted[0].0 == wanted[1].0 {
         return Err(say!(
             "The two shortcuts must be different.",
             "Les deux raccourcis doivent être différents."
@@ -111,7 +113,7 @@ pub fn listen_to(app: &AppHandle, shortcuts: &Shortcuts, config: &Config) -> Res
     }
     release(app, shortcuts);
     // The handler looks in this list: not held while Windows is being asked.
-    *shortcuts.lock().unwrap_or_else(|e| e.into_inner()) = wanted.to_vec();
+    *shortcuts.lock().unwrap_or_else(|e| e.into_inner()) = wanted.clone();
     for (shortcut, _) in wanted {
         app.global_shortcut().register(shortcut).map_err(|_| {
             say!(
@@ -276,7 +278,7 @@ fn change(app: &AppHandle, settings: &Settings, mut changes: Map<String, Value>)
     if !known(&new.desk) || !known(&new.game) {
         return Err(say!("Unknown model.", "Modèle inconnu."));
     }
-    let keys = |c: &Config| (c.claude_shortcut.clone(), c.field_shortcut.clone());
+    let keys = |c: &Config| (c.claude_shortcut.clone(), c.field_shortcut.clone(), c.doubled);
     let new_keys = keys(&new) != keys(&config);
     if new_keys && let Err(e) = listen_to(app, &settings.shortcuts, &new) {
         let _ = listen_to(app, &settings.shortcuts, &config);

@@ -50,6 +50,17 @@ pub enum Press {
     Toggle,
 }
 
+/// A single shortcut can do for both: pressed twice quickly, it dictates to this one instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Doubled {
+    /// Each has its own shortcut.
+    #[default]
+    No,
+    Claude,
+    Field,
+}
+
 /// How long the microphone stays open after a dictation. A wireless headset takes half a second to wake up, and what
 /// is said then is lost; while it is open, the next dictation starts at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,6 +78,7 @@ pub struct Config {
     pub claude_shortcut: String,
     pub field_shortcut: String,
     pub press: Press,
+    pub doubled: Doubled,
     /// Empty or unknown to a model: it finds the language by itself.
     pub language: String,
     /// Language of the interface: "en", "fr", or "auto" to follow Windows.
@@ -99,6 +111,7 @@ impl Default for Config {
             claude_shortcut: format!("Alt+Shift+{corner}"),
             field_shortcut: format!("Alt+{corner}"),
             press: Press::default(),
+            doubled: Doubled::default(),
             language,
             interface: "auto".into(),
             voice_commands: true,

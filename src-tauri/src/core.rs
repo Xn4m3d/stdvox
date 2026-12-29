@@ -1,6 +1,6 @@
 //! The one loop that owns the state. Every other thread only sends it events.
 
-use crate::config::{Config, Keep, Press, Profile, Remote};
+use crate::config::{Config, Doubled, Keep, Press, Profile, Remote};
 use crate::delivery::{self, Outcome};
 use crate::engine::Engine;
 use crate::focus::{self, Refusal};
@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 const TAP: Duration = Duration::from_millis(300);
+/// Between the two presses of a shortcut that serves for both.
+const DOUBLE: Duration = Duration::from_millis(400);
 const MAX_PHRASE: Duration = Duration::from_secs(180);
 const DESK_WAIT: Duration = Duration::from_secs(30);
 const GAME_WAIT: Duration = Duration::from_secs(15);
@@ -38,6 +40,17 @@ pub const MAX_ROWS: usize = 8;
 pub enum Target {
     Claude,
     Field,
+}
+
+impl Target {
+    /// The one reached by pressing the shortcut of the other twice.
+    pub fn doubled(config: &Config) -> Option<Self> {
+        match config.doubled {
+            Doubled::No => None,
+            Doubled::Claude => Some(Self::Claude),
+            Doubled::Field => Some(Self::Field),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,7 +170,11 @@ pub struct Core<S: Shell> {
     deadline: Option<Instant>,
     id: u64,
     target: Target,
+    /// The one the shortcut stands for, when it is not doubled.
+    key: Target,
     pressed: Instant,
+    /// Let go at once: a second press may follow.
+    tapped: Option<Instant>,
     /// The shortcut that is down.
     held: Option<Target>,
     mic: Option<Recorder<Ear>>,
@@ -211,7 +228,9 @@ impl<S: Shell> Core<S> {
             deadline: None,
             id: 0,
             target: Target::Claude,
+            key: Target::Claude,
             pressed: Instant::now(),
+            tapped: None,
             held: None,
             mic: None,
             mic_id: 0,
@@ -274,6 +293,7 @@ impl<S: Shell> Core<S> {
         self.deadline = wait.map(|w| Instant::now() + w);
         self.proposed = None;
         self.shown = None;
+        self.tapped = None;
         self.peek = false;
         self.copied = None;
         self.unheard.clear();
@@ -354,8 +374,13 @@ impl<S: Shell> Core<S> {
             Event::Press(target) => self.press(target),
             Event::Release(target) => {
                 self.held = None;
-                if self.config.press == Press::Hold && self.phase == Phase::Listening && target == self.target {
-                    self.release();
+                if self.config.press == Press::Hold && self.phase == Phase::Listening && target == self.key {
+                    if self.pressed.elapsed() < DOUBLE && self.can_double() {
+                        self.tapped = Some(Instant::now());
+                        self.deadline = Some(Instant::now() + DOUBLE);
+                    } else {
+                        self.release();
+                    }
                 }
             }
             Event::Key(key) if self.phase == Phase::Proposal => self.key(key),
@@ -478,15 +503,30 @@ impl<S: Shell> Core<S> {
 
     fn press(&mut self, target: Target) {
         let repeated = self.held.replace(target) == Some(target);
+        // Windows never repeats a shortcut, and may tell that the key is up only a tenth of a second later: this is
+        // the second press of someone fast.
+        if repeated && self.phase == Phase::Listening && target == self.key && self.pressed.elapsed() < DOUBLE && self.can_double() {
+            return self.double();
+        }
         if self.config.press == Press::Toggle {
             if repeated {
                 return;
             }
-            if self.phase == Phase::Listening && target == self.target {
-                return self.release();
+            if self.phase == Phase::Listening && target == self.key {
+                return if self.pressed.elapsed() < DOUBLE && self.can_double() {
+                    self.double()
+                } else {
+                    self.release()
+                };
             }
         }
-        // The key repeats while it is held, and a message being sent cannot be taken back.
+        if let Some(tapped) = self.tapped.take() {
+            if tapped.elapsed() < DOUBLE {
+                return self.double();
+            }
+            self.set(Phase::Rest, None);
+        }
+        // A message being sent cannot be taken back.
         if matches!(self.phase, Phase::Listening | Phase::Sending) {
             return;
         }
@@ -496,6 +536,7 @@ impl<S: Shell> Core<S> {
         self.playing = self.game || self.shell.playing();
         self.window = front.map(|f| f.window);
         self.target = target;
+        self.key = target;
         self.pressed = Instant::now();
         self.ready = false;
         self.rest_mic();
@@ -518,6 +559,21 @@ impl<S: Shell> Core<S> {
         }
     }
 
+    fn can_double(&self) -> bool {
+        self.target == self.key && Target::doubled(&self.config).is_some_and(|t| t != self.key)
+    }
+
+    /// The second press: same dictation, for the other one. The microphone has been open since the first.
+    fn double(&mut self) {
+        self.target = Target::doubled(&self.config).unwrap_or(self.key);
+        self.pressed = Instant::now();
+        self.deadline = Some(Instant::now() + MAX_PHRASE);
+        if self.target == Target::Claude {
+            self.ask_sessions();
+            self.look_in_front(self.shell.foreground());
+        }
+    }
+
     fn start_mic(&self) -> Result<(), String> {
         let mic = self.mic.as_ref().ok_or("no open microphone")?;
         let (events, id, pressed) = (self.events.clone(), self.id, self.pressed);
@@ -529,6 +585,7 @@ impl<S: Shell> Core<S> {
     }
 
     fn release(&mut self) {
+        let short = self.tapped.take().is_some() || self.pressed.elapsed() < TAP;
         let pcm = match self.mic.as_ref().map(Recorder::stop) {
             Some(Ok(stopped)) => match stopped.sink {
                 Ear::Hold(pcm, _) => pcm,
@@ -537,7 +594,7 @@ impl<S: Shell> Core<S> {
             _ => return self.say(say!("The microphone gave nothing.", "Le micro n'a rien donné."), true),
         };
         // A short press brings back the last text that was not delivered.
-        if self.pressed.elapsed() < TAP {
+        if short {
             if self.text.is_empty() {
                 return self.set(Phase::Rest, None);
             }
@@ -790,6 +847,13 @@ impl<S: Shell> Core<S> {
 
     fn retry(&self) -> String {
         match self.config.press {
+            Press::Hold if self.target != self.key => {
+                say!("A quick double press brings your text back.", "Un double appui rapide reprend ton texte.")
+            }
+            Press::Toggle if self.config.doubled != Doubled::No => say!(
+                "Rest the mouse on the edge of the screen to find your text.",
+                "Pose la souris sur le bord de l'écran pour retrouver ton texte."
+            ),
             Press::Hold => say!(
                 "A short press on the shortcut brings your text back.",
                 "Un appui bref sur le raccourci reprend ton texte."
@@ -1332,6 +1396,7 @@ mod tests {
         let (mut core, _rx) = proposal(false);
         core.config.press = Press::Toggle;
         core.set(Phase::Listening, None);
+        core.pressed = Instant::now().checked_sub(DOUBLE).unwrap();
         core.held = Some(Target::Claude);
         core.on(Event::Press(Target::Claude));
         assert_eq!(core.phase, Phase::Listening, "the key only repeats");
@@ -1342,6 +1407,56 @@ mod tests {
         let phase = core.phase;
         core.on(Event::Press(Target::Claude));
         assert_eq!(core.phase, phase, "still the same press");
+    }
+
+    #[test]
+    fn one_shortcut_does_for_both_when_it_is_pressed_twice() {
+        let (mut core, _rx) = proposal(false);
+        core.config.doubled = Doubled::Claude;
+        let start = |core: &mut Core<FakeShell>| {
+            core.set(Phase::Listening, Some(MAX_PHRASE));
+            (core.key, core.target, core.pressed) = (Target::Field, Target::Field, Instant::now());
+            core.held = Some(Target::Field);
+        };
+        start(&mut core);
+        core.on(Event::Release(Target::Field));
+        core.tick();
+        assert!(core.phase == Phase::Listening && core.tapped.is_some(), "a second press may follow");
+        core.on(Event::Press(Target::Field));
+        assert!(core.phase == Phase::Listening && core.target == Target::Claude && core.view().open);
+        core.pressed = Instant::now().checked_sub(TAP).unwrap();
+        core.on(Event::Release(Target::Field));
+        assert_ne!(core.phase, Phase::Listening, "the second one ends the dictation");
+        // Alone, a short press still does what it did.
+        core.text.clear();
+        start(&mut core);
+        core.on(Event::Release(Target::Field));
+        core.deadline = Some(Instant::now());
+        core.tick();
+        assert!(core.phase != Phase::Listening && core.target == Target::Field && core.tapped.is_none());
+        // So fast that the first release is not known yet.
+        start(&mut core);
+        core.on(Event::Press(Target::Field));
+        assert!(core.phase == Phase::Listening && core.target == Target::Claude);
+        // Held at once, it is a dictation into the field.
+        start(&mut core);
+        core.pressed = Instant::now().checked_sub(DOUBLE).unwrap();
+        core.on(Event::Release(Target::Field));
+        assert!(core.tapped.is_none() && core.target == Target::Field);
+        // Without holding: the second press changes the target, the third one ends.
+        core.config.press = Press::Toggle;
+        start(&mut core);
+        core.on(Event::Release(Target::Field));
+        core.on(Event::Press(Target::Field));
+        assert!(core.phase == Phase::Listening && core.target == Target::Claude);
+        core.on(Event::Release(Target::Field));
+        core.on(Event::Press(Target::Field));
+        assert_ne!(core.phase, Phase::Listening);
+        // With two shortcuts, nothing waits.
+        core.config = Config::default();
+        start(&mut core);
+        core.on(Event::Release(Target::Field));
+        assert!(core.phase != Phase::Listening && core.tapped.is_none());
     }
 
     #[test]
