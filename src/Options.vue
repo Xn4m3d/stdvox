@@ -338,9 +338,11 @@ onUnmounted(() => clearInterval(polling));
           <div class="row"><div><b>{{ t('How to dictate') }}</b><p>{{ config.press === 'hold' ? t('You hold the key while you speak.') : t('One press to start, one press to finish.') }}</p></div>
             <div class="seg" role="group" :aria-label="t('How to dictate')"><button v-for="[v, name] in [['hold', 'Hold'], ['toggle', 'Press']]" :key="v" type="button" :aria-pressed="config.press === v" @click="set({ press: v })">{{ t(name) }}</button></div></div>
         </section>
-        <section class="group"><h2>{{ t('Languages') }}</h2>
+        <section class="group"><h2>{{ t('Text and languages') }}</h2>
           <div class="row"><div><b>{{ t('Spoken language') }}</b><p>{{ t('Some models make fewer mistakes when they know it beforehand.') }}</p></div>
             <select :value="config.language" :aria-label="t('Spoken language')" @change="set({ language: $event.target.value })"><option v-for="[v, name] in languages" :key="v" :value="v">{{ name }}</option></select></div>
+          <div class="row"><div><b>{{ t('Remove hesitations') }}</b><p>{{ t('“Um” and “uh” are left out of your text.') }}</p></div>
+            <button type="button" class="switch" role="switch" :aria-checked="config.drop_hesitations" :aria-label="t('Remove hesitations')" @click="set({ drop_hesitations: !config.drop_hesitations })"></button></div>
           <div class="row"><div><b>{{ t('Language of the app') }}</b></div>
             <div class="seg" role="group" :aria-label="t('Language of the app')"><button v-for="[v, name] in [['auto', t('Like Windows')], ['en', 'English'], ['fr', 'Français']]" :key="v" type="button" :aria-pressed="config.interface === v" @click="set({ interface: v })">{{ name }}</button></div></div>
         </section>

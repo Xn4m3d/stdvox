@@ -81,6 +81,8 @@ pub struct Config {
     pub doubled: Doubled,
     /// Empty or unknown to a model: it finds the language by itself.
     pub language: String,
+    /// "Euh" and "um" are left out of the text.
+    pub drop_hesitations: bool,
     /// Language of the interface: "en", "fr", or "auto" to follow Windows.
     pub interface: String,
     /// A message can be sent, redirected or dropped by voice.
@@ -113,6 +115,7 @@ impl Default for Config {
             press: Press::default(),
             doubled: Doubled::default(),
             language,
+            drop_hesitations: true,
             interface: "auto".into(),
             voice_commands: true,
             send_words,

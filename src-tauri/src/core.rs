@@ -632,7 +632,12 @@ impl<S: Shell> Core<S> {
     fn heard(&mut self, result: Result<String, String>) {
         match result {
             Ok(text) => {
-                let text = routing::clean(&text);
+                // Cleaned last: what comes first must still not be read as a command.
+                let text = if self.config.drop_hesitations {
+                    routing::clean(&routing::without_hesitations(&text, &self.config.language))
+                } else {
+                    routing::clean(&text)
+                };
                 if text.is_empty() {
                     return self.say(say!("I did not catch that.", "Je n'ai rien compris."), true);
                 }
