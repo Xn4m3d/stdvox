@@ -1,6 +1,6 @@
 //! The one loop that owns the state. Every other thread only sends it events.
 
-use crate::config::{Config, Doubled, Keep, Press, Profile, Remote};
+use crate::config::{Config, Doubled, Keep, Press, Profile, Remote, Sound};
 use crate::delivery::{self, Outcome};
 use crate::engine::Engine;
 use crate::focus::{self, Refusal};
@@ -136,6 +136,10 @@ pub struct View {
     pub message: String,
     pub trouble: bool,
     pub ready: bool,
+    /// The dictation ends when the shortcut is let go, not when it is pressed again.
+    pub hold: bool,
+    /// Escape forgets the dictation.
+    pub can_cancel: bool,
     /// The spoken commands are listened to.
     pub voice: bool,
     pub send_word: String,
@@ -159,6 +163,10 @@ pub trait Shell {
     fn show(&mut self, view: &View) -> bool;
     /// Enter, Escape and the arrows belong to the app only while a proposal waits at the desk.
     fn take_keys(&mut self, take: bool) -> bool;
+    /// Escape cancels a dictation. With the shortcut that is held, whose keys come with it, or alone too.
+    /// Returns whether it works.
+    fn take_escape(&mut self, with: Option<&str>, alone: bool) -> bool;
+    fn sound(&mut self, how: Sound);
     fn copy(&mut self, text: &str) -> bool;
 }
 
@@ -178,6 +186,7 @@ pub struct Core<S: Shell> {
     tapped: Option<Instant>,
     /// The shortcut that is down.
     held: Option<Target>,
+    can_cancel: bool,
     mic: Option<Recorder<Ear>>,
     /// Changes each time a microphone is opened.
     mic_id: u64,
@@ -232,6 +241,7 @@ impl<S: Shell> Core<S> {
             key: Target::Claude,
             pressed: Instant::now(),
             tapped: None,
+            can_cancel: false,
             held: None,
             mic: None,
             mic_id: 0,
@@ -306,6 +316,12 @@ impl<S: Shell> Core<S> {
         if !self.listens() {
             self.rest_mic();
         }
+        let listening = phase == Phase::Listening;
+        self.shell.sound(if listening { self.config.sound } else { Sound::Same });
+        if !listening {
+            self.can_cancel = false;
+            self.shell.take_escape(None, false);
+        }
         if !self.shell.take_keys(phase == Phase::Proposal && !self.game) {
             self.phase = Phase::Message;
             self.message = say!(
@@ -314,6 +330,14 @@ impl<S: Shell> Core<S> {
             );
             self.trouble = true;
             self.deadline = Some(Instant::now() + MESSAGE);
+        }
+        if listening {
+            let shortcut = match self.key {
+                Target::Claude => &self.config.claude_shortcut,
+                Target::Field => &self.config.field_shortcut,
+            };
+            // Escape alone stays with a full-screen app, which often needs it.
+            self.can_cancel = self.shell.take_escape(Some(shortcut), self.config.press == Press::Toggle && !self.game);
         }
     }
 
@@ -385,6 +409,10 @@ impl<S: Shell> Core<S> {
                 }
             }
             Event::Key(key) if self.phase == Phase::Proposal => self.key(key),
+            Event::Key(Key::Escape) if self.phase == Phase::Listening => {
+                eprintln!("dictation cancelled");
+                self.say(say!("Dictation cancelled", "Dictée annulée"), false);
+            }
             Event::Heard(id, result) if id == self.id && self.phase == Phase::Thinking => self.heard(result),
             Event::Phrase(id, pcm, started) if id == self.id && self.phase == Phase::Proposal => {
                 let events = self.events.clone();
@@ -1003,6 +1031,8 @@ impl<S: Shell> Core<S> {
             },
             trouble: self.trouble,
             ready: self.ready,
+            hold: self.config.press == Press::Hold,
+            can_cancel: self.can_cancel,
             voice: self.config.voice_commands,
             send_word: self.send_word().to_owned(),
             cancel_word: self.config.cancel_words.first().cloned().unwrap_or_default(),
@@ -1085,6 +1115,8 @@ mod tests {
         visible: bool,
         fullscreen: bool,
         copied: String,
+        escape: Option<(String, bool)>,
+        sound: Sound,
     }
 
     impl Shell for FakeShell {
@@ -1104,6 +1136,13 @@ mod tests {
         fn take_keys(&mut self, take: bool) -> bool {
             self.keys = take;
             true
+        }
+        fn take_escape(&mut self, with: Option<&str>, alone: bool) -> bool {
+            self.escape = with.map(|w| (w.to_owned(), alone));
+            with.is_some()
+        }
+        fn sound(&mut self, how: Sound) {
+            self.sound = how;
         }
         fn copy(&mut self, text: &str) -> bool {
             self.copied = text.into();
@@ -1129,6 +1168,8 @@ mod tests {
                 visible: true,
                 fullscreen: game,
                 copied: String::new(),
+                escape: None,
+                sound: Sound::Same,
             },
         );
         let session = |i: u32, name: &str| Session {
@@ -1413,6 +1454,31 @@ mod tests {
         let phase = core.phase;
         core.on(Event::Press(Target::Claude));
         assert_eq!(core.phase, phase, "still the same press");
+    }
+
+    #[test]
+    fn escape_forgets_a_dictation_and_the_sound_comes_back() {
+        let (mut core, _rx) = proposal(false);
+        core.config.sound = Sound::Mute;
+        core.key = Target::Field;
+        core.set(Phase::Listening, Some(MAX_PHRASE));
+        let view = core.view();
+        assert!(core.shell.sound == Sound::Mute && view.can_cancel && view.hold && !core.shell.keys);
+        assert_eq!(core.shell.escape, Some((core.config.field_shortcut.clone(), false)));
+        core.held = Some(Target::Field);
+        core.on(Event::Key(Key::Escape));
+        assert!(core.phase == Phase::Message && !core.trouble && core.shell.escape.is_none());
+        assert!(core.shell.sound == Sound::Same && !core.view().can_cancel);
+        // The shortcut let go afterwards does nothing more.
+        core.on(Event::Release(Target::Field));
+        assert!(core.phase == Phase::Message && core.recent.is_empty());
+        // Without holding, Escape alone does it, except over a full-screen app.
+        core.config.press = Press::Toggle;
+        for game in [false, true] {
+            core.game = game;
+            core.set(Phase::Listening, Some(MAX_PHRASE));
+            assert_eq!(core.shell.escape.as_ref().map(|e| e.1), Some(!game));
+        }
     }
 
     #[test]

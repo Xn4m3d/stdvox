@@ -43,12 +43,12 @@ pub fn pick<'a>(choice: &str, all: &'a [Microphone]) -> Option<&'a Microphone> {
 }
 
 /// Windows hangs the devices that only exist in software on its root.
-fn is_fake(bus: &str) -> bool {
+pub fn is_fake(bus: &str) -> bool {
     ["ROOT", "SWD"].iter().any(|b| bus.eq_ignore_ascii_case(b))
 }
 
 /// What the device is connected through: USB, HDAUDIO, BTHENUM...
-fn bus(id: &str) -> Option<String> {
+pub fn bus(id: &str) -> Option<String> {
     const ENUMERATOR_NAME: PROPERTYKEY = PROPERTYKEY {
         fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
         pid: 24,

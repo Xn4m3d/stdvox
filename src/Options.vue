@@ -395,6 +395,10 @@ onUnmounted(() => clearInterval(polling));
           <div class="row"><div><b>{{ t('Between two dictations') }}</b><p>{{ { always: t('No waiting. Windows shows its microphone icon all the time.'), minute: t('Stays open for a minute. After a break, a wireless headset takes half a second to wake up.'), no: t('Each dictation waits for the microphone to wake up.') }[config.keep_microphone] }}</p></div>
             <div class="seg" role="group" :aria-label="t('Between two dictations')"><button v-for="[v, name] in [['always', 'Open'], ['minute', '1 minute'], ['no', 'Closed']]" :key="v" type="button" :aria-pressed="config.keep_microphone === v" @click="set({ keep_microphone: v })">{{ t(name) }}</button></div></div>
         </section>
+        <section class="group"><h2>{{ t('Sound of this PC') }}</h2>
+          <div class="row"><div><b>{{ t('While you speak') }}</b><p>{{ { same: t('It stays as it is.'), lower: t('It gets quieter, and comes back when you are done.'), mute: t('It goes silent, and comes back when you are done.') }[config.sound] }}</p></div>
+            <div class="seg" role="group" :aria-label="t('While you speak')"><button v-for="[v, name] in [['same', 'Unchanged'], ['lower', 'Lowered'], ['mute', 'Muted']]" :key="v" type="button" :aria-pressed="config.sound === v" @click="set({ sound: v })">{{ t(name) }}</button></div></div>
+        </section>
         <section class="group"><h2>{{ t('Test') }}</h2>
           <div class="row"><div><b>{{ t('Level of your voice') }}</b><p aria-live="polite">{{ heard || t('Checks that the microphone hears you and does not cut the sound.') }}</p></div>
             <button type="button" class="btn" :disabled="trying" @click="tryMicrophone">{{ t('Test the microphone') }}</button></div>

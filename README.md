@@ -13,10 +13,11 @@ Speech is recognised on your own PC. No account, no subscription, no recording s
 ## What it does
 
 - **Hold <kbd>Alt</kbd> + <kbd>`</kbd> and speak**: the text is typed where your cursor is, in any app. That is the key left of the 1, whatever is printed on it; you can choose others.
-- **Hold <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> and speak**: Saywhere lists your open Claude Code sessions, picks one, and shows you the text. Press `Enter` or say “send”, and it goes there. You do not need to switch windows.
-- **Prefer a single shortcut?** One option makes a double press do the job of the second one. You also choose the keys, and whether to hold them or press once to start and once to stop.
+- **Hold <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> and speak** (with the single-shortcut option: tap <kbd>Alt</kbd> + <kbd>`</kbd>, then hold it). Saywhere lists your open Claude Code sessions, picks one, and shows you the text. Press `Enter` or say “send”, and it goes there. You do not need to switch windows.
+- **Your keys, your way**: two shortcuts to begin with, or a single one that you press twice for Claude (Options > Dictation). You also choose the keys, and whether to hold them or press once to start and once to stop.
 - **It picks the session for you**: the one in the terminal you are looking at, or else the last active one. Start with a name (“Tell the checkout page to…”) to choose another, or use the arrow keys.
 - **Nothing is sent without your say-so**, and never into a session that is waiting for a permission or already holds a draft.
+- **Changed your mind while speaking?** <kbd>Esc</kbd> forgets the dictation. The sound of the PC can also be lowered or muted while you speak.
 - **Nothing you said is lost**: rest the mouse on the edge of the screen to see your last four texts, and click one to copy it.
 - **The text is tidied up as you meant it**: “um” and “uh” are left out, “comma”, “question mark” or “new line” are written as such, and names the model gets wrong are replaced with yours. In French and English; each can be turned off.
 - **It stays out of the way**: a thin line at the edge of the screen when idle. When an app is in full screen, the overlay moves to your other screen and your voice alone is enough: “send”, “next”, “cancel”.

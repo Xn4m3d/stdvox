@@ -49,7 +49,10 @@ const main = computed(() => ({
   message: props.view.text || props.view.message,
 }[props.view.phase] ?? ''));
 const help = computed(() => {
-  if (props.view.phase === 'listening') return props.view.ready ? t('Release to finish') : t('Wait a moment before speaking');
+  if (props.view.phase === 'listening') {
+    if (!props.view.ready) return t('Wait a moment before speaking');
+    return (props.view.hold ? t('Release to finish') : t('Press again to finish')) + (props.view.can_cancel ? ` · ${t('Esc cancels')}` : '');
+  }
   if (props.view.phase === 'sending') return props.view.text && t('Sending…');
   if (props.view.phase === 'message') return props.view.text && props.view.message;
   if (props.view.phase !== 'proposal') return '';

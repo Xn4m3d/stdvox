@@ -68,6 +68,16 @@ pub enum Doubled {
     Field,
 }
 
+/// What happens to the sound of this PC while the user speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sound {
+    #[default]
+    Same,
+    Lower,
+    Mute,
+}
+
 /// How long the microphone stays open after a dictation. A wireless headset takes half a second to wake up, and what
 /// is said then is lost; while it is open, the next dictation starts at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +120,7 @@ pub struct Config {
     /// Id of the chosen microphone; empty to let the app pick a real one.
     pub microphone: String,
     pub keep_microphone: Keep,
+    pub sound: Sound,
     /// Screen the overlay lives on, as Windows names it; empty for the main one.
     pub screen: String,
 }
@@ -149,6 +160,7 @@ impl Default for Config {
             material: Material::default(),
             microphone: String::new(),
             keep_microphone: Keep::default(),
+            sound: Sound::default(),
             screen: String::new(),
         }
     }

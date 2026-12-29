@@ -15,6 +15,7 @@ mod placement;
 mod prompt;
 mod routing;
 mod sessions;
+mod sound;
 mod text;
 mod win;
 
@@ -30,7 +31,7 @@ use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use win::Foreground;
 
 const VULKAN: &str = "vulkan-1.dll";
@@ -206,6 +207,9 @@ struct Windows {
     hidden: bool,
     keys: Vec<Shortcut>,
     keys_taken: bool,
+    /// Escape and what comes with it, while a dictation can be cancelled.
+    escapes: Vec<Shortcut>,
+    volume: (config::Sound, Sender<config::Sound>),
     shown: Option<(View, Rect, Side, Material)>,
     /// Current place, and whether one was ever chosen.
     place: (Place, bool),
@@ -355,6 +359,30 @@ impl Shell for Windows {
         result.is_ok() || !take
     }
 
+    fn take_escape(&mut self, with: Option<&str>, alone: bool) -> bool {
+        let shortcuts = self.app.global_shortcut();
+        for old in self.escapes.drain(..) {
+            let _ = shortcuts.unregister(old);
+        }
+        let Some(mods) = with.and_then(|w| w.parse::<Shortcut>().ok()).map(|s| s.mods) else {
+            return false;
+        };
+        let mut wanted = vec![Shortcut::new(Some(mods), Code::Escape)];
+        if alone && !mods.is_empty() {
+            wanted.push(Shortcut::new(None, Code::Escape));
+        }
+        // Windows keeps some of them, such as Ctrl + Escape: the dictation simply cannot be cancelled that way.
+        self.escapes = wanted.into_iter().filter(|s| shortcuts.register(*s).is_ok()).collect();
+        !self.escapes.is_empty()
+    }
+
+    fn sound(&mut self, how: config::Sound) {
+        if how != self.volume.0 {
+            self.volume.0 = how;
+            let _ = self.volume.1.send(how);
+        }
+    }
+
     fn copy(&mut self, text: &str) -> bool {
         self.window.hwnd().is_ok_and(|w| win::copy(w.0 as isize, text))
     }
@@ -415,6 +443,8 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         app: handle,
         keys: keys.iter().map(|(k, _)| *k).collect(),
         keys_taken: false,
+        escapes: Vec::new(),
+        volume: (config::Sound::Same, sound::start()),
         shown: None,
         place: (None, false),
         moving: None,
@@ -465,6 +495,8 @@ fn shortcut_plugin(main: Shortcuts, keys: Vec<(Shortcut, Key)>, events: Sender<E
                 if pressed { Event::Press(*target) } else { Event::Release(*target) }
             } else if let Some((_, key)) = keys.iter().find(|(s, _)| s == shortcut).filter(|_| pressed) {
                 Event::Key(*key)
+            } else if pressed && shortcut.key == Code::Escape {
+                Event::Key(Key::Escape)
             } else {
                 return;
             };
@@ -612,6 +644,7 @@ fn main() {
         .run(|_, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 models::pause_all();
+                sound::restore();
             }
         });
 }
