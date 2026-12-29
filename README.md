@@ -12,10 +12,11 @@ Speech is recognised on your own PC. No account, no subscription, no recording s
 
 ## What it does
 
-- **Hold `Alt + 2` and speak**: the text is typed where your cursor is, in any app.
-- **Hold `Alt + 1` and speak**: Saywhere lists your open Claude Code sessions, picks one, and shows you the text. Press `Enter` or say “send”, and it goes there. You do not need to switch windows.
+- **Hold <kbd>Alt</kbd> + <kbd>`</kbd> and speak**: the text is typed where your cursor is, in any app. That is the key left of the 1, whatever is printed on it; you can choose others.
+- **Hold <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>`</kbd> and speak**: Saywhere lists your open Claude Code sessions, picks one, and shows you the text. Press `Enter` or say “send”, and it goes there. You do not need to switch windows.
 - **It picks the session for you**: the one in the terminal you are looking at, or else the last active one. Start with a name (“Tell the checkout page to…”) to choose another, or use the arrow keys.
 - **Nothing is sent without your say-so**, and never into a session that is waiting for a permission or already holds a draft.
+- **Nothing you said is lost**: rest the mouse on the edge of the screen to see your last four texts, and click one to copy it.
 - **It stays out of the way**: a thin line at the edge of the screen when idle. When an app is in full screen, the overlay moves to your other screen and your voice alone is enough: “send”, “next”, “cancel”.
 - **Remote sessions too**: Claude Code running in tmux on another computer, over SSH.
 - **English and French interface**, 14 to 100 spoken languages depending on the model.
@@ -59,10 +60,11 @@ For a 7-second sentence, once the model is loaded: Cohere Transcribe 2 takes 0.1
 
 - Audio is processed in memory on your PC and never written to disk. Neither is what you say: the log holds durations, volumes, device names and errors (which may include file paths), never your words.
 - Saywhere goes online to download a model, from Hugging Face, when you ask for one. The version is pinned and the file is checked (SHA-256). Its windows use WebView2, a part of Windows; its background traffic is turned off here, but Windows keeps it up to date.
+- Your last four texts stay in memory until you quit Saywhere, even cancelled ones, so that you can find them again. They are never saved. While an app is in full screen, the overlay can be seen by screen sharing.
 - What you send to a Claude session is then handled by Claude Code, like anything you type there.
-- While a message for Claude waits for your answer, the microphone is listened to and transcribed, on your PC, to hear “send”, “next” or “cancel” (for 30 seconds at most after the last change, 8 in full screen). You can turn this off.
+- While a message for Claude waits for your answer, the microphone is listened to and transcribed, on your PC, to hear “send”, “next” or “cancel” (for 30 seconds after the last change, 15 in full screen, up to 46 for a long text). You can turn this off.
 - The rest of the time, nothing listens. The microphone stays open for one minute after a dictation so that the next one starts at once, and that sound is thrown away as it arrives. You can change this too.
-- To find your sessions, Saywhere reads the list Claude Code keeps in `~/.claude/sessions` and the titles of your terminals. Before sending, it reads the visible screen of that terminal, in memory, to find the input box and make sure it is empty. It never opens your conversation files.
+- To find your sessions, Saywhere reads the list Claude Code keeps in `~/.claude/sessions` and the titles of your terminals. Before typing into a terminal, it checks that the Claude session in it is not asking for a permission. Before sending, it reads the visible screen of that terminal, in memory, to find the input box and make sure it is empty. It never opens your conversation files.
 - If you add a remote computer, Saywhere connects to it with your own `ssh`, every two minutes while it runs and at each dictation.
 - The overlay looks like glass because it blurs what is behind it. That picture never leaves the app.
 

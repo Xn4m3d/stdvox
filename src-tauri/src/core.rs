@@ -3,6 +3,7 @@
 use crate::config::{Config, Keep, Press, Profile, Remote};
 use crate::delivery::{self, Outcome};
 use crate::engine::Engine;
+use crate::focus::{self, Refusal};
 use crate::listen::{self, Ear, MUTED, RATE, Segmenter};
 use crate::routing::{self, Command};
 use crate::say;
@@ -16,7 +17,12 @@ use std::time::{Duration, Instant};
 const TAP: Duration = Duration::from_millis(300);
 const MAX_PHRASE: Duration = Duration::from_secs(180);
 const DESK_WAIT: Duration = Duration::from_secs(30);
-const GAME_WAIT: Duration = Duration::from_secs(8);
+const GAME_WAIT: Duration = Duration::from_secs(15);
+/// Reading without hurry, in characters per second: a long text stays longer.
+const READ_PER_SECOND: usize = 15;
+/// How many of the last dictated texts can be found again. In memory only.
+const RECENT: usize = 4;
+const TOO_LATE: Duration = Duration::from_secs(5);
 /// An Enter meant for another program must not validate a proposal that has just appeared.
 const READING: Duration = Duration::from_millis(700);
 const KEEP_MIC: Duration = Duration::from_secs(60);
@@ -55,7 +61,7 @@ pub enum Event {
     MicFailed(u64, String),
     Sessions(Remote, Vec<Session>),
     Sent(u64, Outcome),
-    Typed(u64, bool),
+    Typed(u64, Typing),
     /// The local session in front when the shortcut was pressed.
     Front(u64, String),
     /// The user changed something in the options.
@@ -69,6 +75,15 @@ pub enum Event {
     /// A session was clicked.
     Show(String),
     Shown(u64, Result<(), &'static str>),
+    /// One of the last texts was clicked.
+    Copy(usize),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Typing {
+    Done,
+    Failed,
+    Refused(Refusal),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -115,6 +130,10 @@ pub struct View {
     /// Language of the interface.
     pub french: bool,
     pub unheard: String,
+    /// The last dictated texts, newest first, while nothing else is going on.
+    pub recent: Vec<String>,
+    /// The one that has just been copied.
+    pub copied: Option<usize>,
 }
 
 /// What the loop needs from the windows and the keyboard.
@@ -126,6 +145,7 @@ pub trait Shell {
     fn show(&mut self, view: &View) -> bool;
     /// Enter, Escape and the arrows belong to the app only while a proposal waits at the desk.
     fn take_keys(&mut self, take: bool) -> bool;
+    fn copy(&mut self, text: &str) -> bool;
 }
 
 pub struct Core<S: Shell> {
@@ -176,6 +196,8 @@ pub struct Core<S: Shell> {
     written: String,
     /// Volume of the last dictation.
     voice: f32,
+    recent: Vec<String>,
+    copied: Option<usize>,
 }
 
 impl<S: Shell> Core<S> {
@@ -216,6 +238,8 @@ impl<S: Shell> Core<S> {
             unheard: String::new(),
             written: String::new(),
             voice: 1.0,
+            recent: Vec::new(),
+            copied: None,
         }
     }
 
@@ -251,6 +275,7 @@ impl<S: Shell> Core<S> {
         self.proposed = None;
         self.shown = None;
         self.peek = false;
+        self.copied = None;
         self.unheard.clear();
         self.written.clear();
         if phase == Phase::Rest {
@@ -359,7 +384,8 @@ impl<S: Shell> Core<S> {
                 self.lists.push((host, list));
             }
             Event::Sent(id, outcome) if id == self.id && self.phase == Phase::Sending => self.sent(outcome),
-            Event::Hover(on) if self.phase == Phase::Rest && on != self.peek => {
+            Event::Hover(on) if matches!(self.phase, Phase::Rest | Phase::Message) && on != self.peek => {
+                self.set(Phase::Rest, None);
                 self.peek = on;
                 // The names on screen come from the last answer; this one serves the next look.
                 if on && self.remotes_asked.is_none_or(|t| t.elapsed() >= HOVER_REFRESH) {
@@ -374,6 +400,21 @@ impl<S: Shell> Core<S> {
                     std::thread::spawn(move || events.send(Event::Shown(id, crate::focus::show(&session))));
                 }
             }
+            Event::Copy(index) if self.peek => {
+                if let Some(text) = self.recent.get(index) {
+                    if self.shell.copy(text) {
+                        self.copied = Some(index);
+                    } else {
+                        self.say(
+                            say!(
+                                "Another app is using the clipboard. Try again.",
+                                "Une autre appli occupe le presse-papiers. Réessaie."
+                            ),
+                            true,
+                        );
+                    }
+                }
+            }
             Event::Shown(id, Err(why)) if id == self.id && self.phase == Phase::Rest => self.say(why.into(), true),
             Event::Front(id, sid) if id == self.id => self.front_local = Some(sid),
             Event::Config(config) => self.change(*config),
@@ -385,18 +426,34 @@ impl<S: Shell> Core<S> {
                 self.engine.prepare(&self.profile(self.playing).clone());
             }
             Event::Ready(id) if id == self.id => self.ready = true,
-            Event::Typed(id, ok) if id == self.id && self.phase == Phase::Sending => {
-                if ok {
+            Event::Typed(id, outcome) if id == self.id && self.phase == Phase::Sending => match outcome {
+                Typing::Done => {
                     let text = std::mem::take(&mut self.text);
                     self.say(say!("Written in the active field", "Écrit dans le champ actif"), false);
+                    self.deadline = Some(Instant::now() + MESSAGE + reading(&text));
                     self.written = text;
-                } else {
-                    self.say(
-                        say!("The text could not be written. {}", "Le texte n'a pas pu être écrit. {}", self.retry()),
-                        true,
-                    );
                 }
-            }
+                Typing::Failed => self.say(
+                    say!("The text could not be written. {}", "Le texte n'a pas pu être écrit. {}", self.retry()),
+                    true,
+                ),
+                Typing::Refused(Refusal::Permission) => self.say(
+                    say!(
+                        "Claude is waiting for a permission: nothing was written. {}",
+                        "Claude attend une autorisation : rien n'a été écrit. {}",
+                        self.retry()
+                    ),
+                    true,
+                ),
+                Typing::Refused(Refusal::NoAnswer(host)) => self.say(
+                    say!(
+                        "{host} does not answer: nothing was written in this terminal. {}",
+                        "{host} ne répond pas : rien n'a été écrit dans ce terminal. {}",
+                        self.retry()
+                    ),
+                    true,
+                ),
+            },
             _ => {}
         }
     }
@@ -522,6 +579,8 @@ impl<S: Shell> Core<S> {
                 if text.is_empty() {
                     return self.say(say!("I did not catch that.", "Je n'ai rien compris."), true);
                 }
+                self.recent.insert(0, text.clone());
+                self.recent.truncate(RECENT);
                 self.text = text;
                 self.deliver_or_propose();
             }
@@ -533,6 +592,7 @@ impl<S: Shell> Core<S> {
         if self.target == Target::Field {
             let front = self.shell.foreground();
             let Some(window) = front.map(|f| f.window).filter(|w| Some(*w) == self.window) else {
+                eprintln!("field: not written, the window has changed");
                 return self.say(
                     say!(
                         "The window has changed, nothing was written. {}",
@@ -542,19 +602,10 @@ impl<S: Shell> Core<S> {
                     true,
                 );
             };
-            self.refresh();
-            if front.is_some_and(|f| f.terminal) && self.sessions.iter().any(|s| !can_receive(&s.status)) {
-                return self.say(
-                    say!(
-                        "A Claude session is waiting for your answer: nothing was written in this terminal.",
-                        "Une session Claude attend ta réponse : rien n'a été écrit dans ce terminal."
-                    ),
-                    true,
-                );
-            }
+            let terminal = front.is_some_and(|f| f.terminal);
             self.set(Phase::Sending, None);
-            let (events, id, text) = (self.events.clone(), self.id, self.text.clone());
-            std::thread::spawn(move || events.send(Event::Typed(id, win::type_in_window(window, &text))));
+            let (events, id, text, remotes) = (self.events.clone(), self.id, self.text.clone(), self.config.remotes.clone());
+            std::thread::spawn(move || events.send(Event::Typed(id, write(window, terminal, &text, &remotes))));
             return;
         }
         self.refresh();
@@ -579,7 +630,12 @@ impl<S: Shell> Core<S> {
         if self.config.voice_commands {
             self.listen_for_commands();
         }
-        self.set(Phase::Proposal, Some(if self.game { GAME_WAIT } else { DESK_WAIT }));
+        self.set(Phase::Proposal, Some(self.wait()));
+    }
+
+    /// How long a proposal waits for an answer.
+    fn wait(&self) -> Duration {
+        (reading(&self.text) + Duration::from_secs(10)).max(if self.game { GAME_WAIT } else { DESK_WAIT })
     }
 
     fn listen_for_commands(&mut self) {
@@ -647,7 +703,7 @@ impl<S: Shell> Core<S> {
     fn select(&mut self, index: usize) {
         self.selected = index;
         self.hint = self.hint.filter(|h| *h != index);
-        self.deadline = Some(Instant::now() + if self.game { GAME_WAIT } else { DESK_WAIT });
+        self.deadline = Some(Instant::now() + self.wait());
     }
 
     fn cancel(&mut self) {
@@ -789,6 +845,7 @@ impl<S: Shell> Core<S> {
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
             match self.phase {
                 Phase::Listening => self.release(),
+                Phase::Proposal => self.say(say!("Not sent. {}", "Pas envoyé. {}", self.retry()), true),
                 _ => self.set(Phase::Rest, None),
             }
         }
@@ -811,7 +868,7 @@ impl<S: Shell> Core<S> {
             if self.playing && self.shell.take_keys(false) {
                 // Back to a game that was already there: the voice still works, only the keys return to it.
                 self.game = true;
-                self.deadline = Some(Instant::now() + GAME_WAIT);
+                self.deadline = Some(Instant::now() + self.wait());
             } else {
                 self.set(Phase::Rest, None);
             }
@@ -886,8 +943,56 @@ impl<S: Shell> Core<S> {
             next_word: routing::next_word(self.config.speaks_french()),
             french: crate::lang::french(),
             unheard: self.unheard.clone(),
+            recent: if matches!(self.phase, Phase::Rest | Phase::Message) {
+                self.recent.iter().map(|t| shorten(t)).collect()
+            } else {
+                Vec::new()
+            },
+            copied: self.copied,
         }
     }
+}
+
+/// Types the text where the cursor is. What a terminal shows is looked at just before, and again between two pieces.
+fn write(window: isize, terminal: bool, text: &str, remotes: &[Remote]) -> Typing {
+    let started = Instant::now();
+    if !win::keys_let_go() {
+        return Typing::Failed;
+    }
+    let checked = match terminal.then(|| focus::check(window, remotes)).transpose() {
+        Ok(checked) => checked,
+        Err(why) => {
+            eprintln!(
+                "field: refused, {}",
+                if why == Refusal::Permission {
+                    "a permission is asked"
+                } else {
+                    "no answer"
+                }
+            );
+            return Typing::Refused(why);
+        }
+    };
+    let looked = started.elapsed().as_millis();
+    // The user has moved on: the text must not land in the middle of something else.
+    if looked > TOO_LATE.as_millis() {
+        eprintln!("field: not written, the terminal took {looked} ms to know");
+        return Typing::Failed;
+    }
+    let ok = win::type_in_window(window, text, || checked.as_ref().is_none_or(focus::Checked::holds));
+    // Windows does not say whether the program in front did something with them.
+    eprintln!(
+        "field: {} characters {} to a {}, after {looked} ms",
+        text.chars().count(),
+        if ok { "given" } else { "not all given" },
+        if terminal { "terminal" } else { "window" }
+    );
+    if ok { Typing::Done } else { Typing::Failed }
+}
+
+/// Only what `shorten` lets through has to be read.
+fn reading(text: &str) -> Duration {
+    Duration::from_millis((text.chars().count().min(540) * 1000 / READ_PER_SECOND) as u64)
 }
 
 /// Keeps both ends of a very long phrase, and says how much is hidden between them.
@@ -909,6 +1014,7 @@ mod tests {
         keys: bool,
         visible: bool,
         fullscreen: bool,
+        copied: String,
     }
 
     impl Shell for FakeShell {
@@ -927,6 +1033,10 @@ mod tests {
         }
         fn take_keys(&mut self, take: bool) -> bool {
             self.keys = take;
+            true
+        }
+        fn copy(&mut self, text: &str) -> bool {
+            self.copied = text.into();
             true
         }
     }
@@ -948,6 +1058,7 @@ mod tests {
                 keys: false,
                 visible: true,
                 fullscreen: game,
+                copied: String::new(),
             },
         );
         let session = |i: u32, name: &str| Session {
@@ -990,11 +1101,11 @@ mod tests {
         assert_eq!(core.phase, Phase::Proposal, "an answer to an older phrase is ignored");
         core.deadline = Some(Instant::now());
         core.tick();
-        assert_eq!(core.phase, Phase::Rest, "no answer means no");
+        assert_eq!(core.phase, Phase::Message, "no answer means no");
         assert!(!core.text.is_empty(), "the text can still be taken back");
         say(&mut core, 7, "Envoie.");
         core.on(Event::Key(Key::Enter));
-        assert_eq!(core.phase, Phase::Rest, "too late to send");
+        assert_eq!(core.phase, Phase::Message, "too late to send");
     }
 
     #[test]
@@ -1262,11 +1373,45 @@ mod tests {
         let (mut core, _rx) = proposal(false);
         core.target = Target::Field;
         core.set(Phase::Sending, None);
-        core.on(Event::Typed(7, true));
+        for refused in [Refusal::Permission, Refusal::NoAnswer("laptop".into())] {
+            core.on(Event::Typed(7, Typing::Refused(refused)));
+            assert!(core.trouble && core.text == "Relance les tests.", "kept for another try");
+            core.set(Phase::Sending, None);
+        }
+        core.on(Event::Typed(7, Typing::Done));
         let view = core.view();
         assert!(view.text == "Relance les tests." && !view.trouble && core.text.is_empty());
         core.set(Phase::Rest, None);
         assert!(core.view().text.is_empty());
+    }
+
+    #[test]
+    fn a_long_text_stays_longer_and_the_last_ones_can_be_copied() {
+        let (mut core, _rx) = proposal(false);
+        let long = "mot ".repeat(400);
+        for text in ["un", "deux", "trois", "quatre", long.trim()] {
+            core.phase = Phase::Thinking;
+            core.target = Target::Claude;
+            core.heard(Ok(text.into()));
+        }
+        // No list of sessions to rely on here: this PC may have none.
+        core.target = Target::Field;
+        core.set(Phase::Sending, None);
+        core.on(Event::Typed(7, Typing::Done));
+        assert!(core.deadline.unwrap() > Instant::now() + Duration::from_secs(35));
+        core.on(Event::Copy(0));
+        assert!(core.shell.copied.is_empty(), "the list is not open");
+        core.on(Event::Hover(true));
+        let view = core.view();
+        assert!(view.phase == Phase::Rest && view.peek && view.recent.len() == RECENT && view.recent[3] == "deux");
+        core.on(Event::Copy(0));
+        assert!(
+            core.shell.copied == long.trim() && core.view().copied == Some(0),
+            "the whole text, not what is shown"
+        );
+        core.on(Event::Copy(9));
+        core.on(Event::Hover(false));
+        assert!(core.view().copied.is_none() && !core.view().peek);
     }
 
     #[test]

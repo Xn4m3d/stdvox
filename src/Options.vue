@@ -52,7 +52,8 @@ async function setWords(name, field) {
 
 // ---- shortcuts
 const waiting = ref('');
-const KEYS = { 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 45: 'Insert', 46: 'Delete' };
+const KEYS = { 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 45: 'Insert', 46: 'Delete',
+  186: 'Semicolon', 187: 'Equal', 188: 'Comma', 189: 'Minus', 190: 'Period', 191: 'Slash', 192: 'Backquote', 219: 'BracketLeft', 220: 'Backslash', 221: 'BracketRight', 222: 'Quote' };
 const NAMES = { PageUp: 'Page Up', PageDown: 'Page Down', ArrowLeft: 'Left', ArrowUp: 'Up', ArrowRight: 'Right', ArrowDown: 'Down', Control: 'Ctrl', Super: 'Win' };
 // Windows knows a key by what is printed on it, not by its place: `code` would be wrong on an AZERTY keyboard.
 function keyName(code) {
@@ -62,7 +63,7 @@ function keyName(code) {
   if (code >= 112 && code <= 135) return `F${code - 111}`;
   return KEYS[code];
 }
-const pretty = (shortcut) => shortcut.split('+').map((k) => t(NAMES[k] ?? k.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num '))).join(' + ');
+const pretty = (shortcut) => shortcut.split('+').map((k) => o.value.printed[k]?.toUpperCase() ?? t(NAMES[k] ?? k.replace(/^(Key|Digit)/, '').replace('Numpad', 'Num '))).join(' + ');
 async function listenFor(name) {
   if (waiting.value) return stopListening();
   waiting.value = name;

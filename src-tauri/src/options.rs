@@ -183,6 +183,8 @@ pub struct Options {
     french: bool,
     /// The commands are said in French.
     speaks_french: bool,
+    /// What this keyboard has on the keys that change with it.
+    printed: BTreeMap<&'static str, String>,
     /// Nothing can be dictated yet: the first steps are shown.
     first: bool,
 }
@@ -221,6 +223,7 @@ pub fn options(app: AppHandle, settings: State<Settings>) -> Options {
         first: !config.desk.model.is_file(),
         french: lang::french(),
         speaks_french: config.speaks_french(),
+        printed: crate::win::printed().into_iter().collect(),
         computer,
         config,
     }

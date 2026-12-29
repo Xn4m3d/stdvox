@@ -92,10 +92,12 @@ impl Default for Config {
     fn default() -> Self {
         let models = models();
         let language = crate::win::language();
+        // Alt with a digit is taken: tmux and others change windows with it.
+        let corner = crate::win::corner_key();
         let (send_words, cancel_words) = words(language == "fr");
         Self {
-            claude_shortcut: "Alt+Digit1".into(),
-            field_shortcut: "Alt+Digit2".into(),
+            claude_shortcut: format!("Alt+Shift+{corner}"),
+            field_shortcut: format!("Alt+{corner}"),
             press: Press::default(),
             language,
             interface: "auto".into(),
@@ -290,7 +292,7 @@ mod tests {
 
     #[test]
     fn missing_settings_take_their_default_and_a_bad_target_is_refused() {
-        assert_eq!(parse(br#"{"language":"en"}"#).unwrap().claude_shortcut, "Alt+Digit1");
+        assert_eq!(parse(br#"{"language":"en"}"#).unwrap().press, Press::Hold);
         assert!(parse(br#"{"remotes":[{"name":"x","target":"-oProxyCommand=calc"}]}"#).is_err());
         assert!(parse(br#"{"remotes":[{"name":"x","target":"u@h"}]}"#).is_ok());
     }

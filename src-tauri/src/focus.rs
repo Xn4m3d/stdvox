@@ -1,8 +1,9 @@
 //! Brings the terminal of a session to the front: its window, its tab and, on a remote host, its tmux window.
 
+use crate::config::Remote;
 use crate::delivery::{self, helper};
 use crate::lang::pick;
-use crate::sessions::Session;
+use crate::sessions::{Session, can_be_typed_in, list_local, read_local};
 use crate::win;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
@@ -61,6 +62,105 @@ pub fn local_in(window: isize, title: &str, sessions: &[Session]) -> Option<Stri
             .filter_map(|(s, check)| check.join().ok()?.then(|| s.sid.clone()))
             .next()
     })
+}
+
+/// Why nothing was typed in a terminal.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Permission,
+    /// The computer the terminal is connected to did not say what its sessions are doing.
+    NoAnswer(String),
+}
+
+/// A terminal that can be typed in, as long as `holds` says so.
+pub struct Checked {
+    window: isize,
+    title: String,
+    locals: Vec<u32>,
+}
+
+impl Checked {
+    pub fn holds(&self) -> bool {
+        same_title(&win::title(self.window), &self.title)
+            && self
+                .locals
+                .iter()
+                .all(|pid| read_local(*pid).is_some_and(|e| can_be_typed_in(&e.state())))
+    }
+}
+
+/// Looks at what this terminal shows right now: a dictated digit must never approve a permission. Another session that
+/// waits for one elsewhere does not matter.
+pub fn check(window: isize, remotes: &[Remote]) -> Result<Checked, Refusal> {
+    enum Who<'a> {
+        Local(&'a Session),
+        Remote(&'a Remote),
+        /// Connected to something else, or to one of the remotes under another name.
+        Elsewhere,
+    }
+    let title = win::title(window);
+    let locals = list_local();
+    let known = |pid| {
+        let line = win::command_line(pid)?;
+        remotes.iter().find(|r| is_terminal_to(&line, &r.target))
+    };
+    let connected = ["ssh.exe", "wsl.exe"]
+        .into_iter()
+        .flat_map(win::processes)
+        .map(|pid| (pid, known(pid).map_or(Who::Elsewhere, Who::Remote)));
+    let all: Vec<_> = locals.iter().map(|s| (s.pid, Who::Local(s))).chain(connected).collect();
+    let places = std::thread::scope(|scope| {
+        let looks: Vec<_> = all.iter().map(|(pid, _)| scope.spawn(|| terminal(*pid))).collect();
+        looks.into_iter().map(|l| l.join().ok().flatten()).collect::<Vec<_>>()
+    });
+    let mut checked = Checked {
+        window,
+        title,
+        locals: Vec::new(),
+    };
+    for i in possible(&places, window, &checked.title) {
+        let states = match &all[i].1 {
+            Who::Local(s) => {
+                checked.locals.push(s.pid);
+                vec![s.status.clone()]
+            }
+            Who::Remote(r) => {
+                let list = delivery::list_remote(r).ok_or_else(|| Refusal::NoAnswer(r.name.clone()))?;
+                shown_by(&checked.title, list)
+            }
+            // One that is off says nothing about a terminal that may well be connected to another computer.
+            Who::Elsewhere => shown_by(&checked.title, remotes.iter().filter_map(delivery::list_remote).flatten().collect()),
+        };
+        if !states.iter().all(|s| can_be_typed_in(s)) {
+            return Err(Refusal::Permission);
+        }
+    }
+    Ok(checked)
+}
+
+/// The state of the session with this title or, without any, of all of them.
+fn shown_by(title: &str, list: Vec<Session>) -> Vec<String> {
+    match remote_titled(title, &list) {
+        Some(s) => vec![s.status.clone()],
+        None => list.into_iter().map(|s| s.status).collect(),
+    }
+}
+
+/// Which of these can be the one on screen: those with this very title or, without any, all that could be in this window.
+fn possible(places: &[Option<(isize, String)>], window: isize, title: &str) -> Vec<usize> {
+    let all = || places.iter().enumerate();
+    let exact: Vec<usize> = all()
+        .filter(|(_, p)| p.as_ref().is_some_and(|(w, t)| *w == window && same_title(t, title)))
+        .map(|(i, _)| i)
+        .collect();
+    if exact.is_empty() {
+        all()
+            .filter(|(_, p)| p.as_ref().is_none_or(|(w, _)| *w == window))
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        exact
+    }
 }
 
 /// The remote session shown by a terminal with this title.
@@ -156,6 +256,16 @@ mod tests {
     fn titles_match_whatever_the_animation() {
         assert!(same_title("◐ Fix the login", "✳ Fix the login") && same_title("laptop:Blog", "laptop:Blog"));
         assert!(!same_title("◐ Fix the login", "✳ Other") && !same_title("◐", "✳"));
+    }
+
+    #[test]
+    fn every_session_that_may_be_on_screen_counts_and_no_other() {
+        let at = |window, title: &str| Some((window, title.to_owned()));
+        let places = [at(1, "✳ Blog"), at(1, "◐ Claude Code"), at(1, "✳ Claude Code"), at(2, "✳ Blog"), None];
+        assert_eq!(possible(&places, 1, "◐ Blog"), [0]);
+        assert_eq!(possible(&places, 1, "✳ Claude Code"), [1, 2], "two tabs with the same title");
+        assert_eq!(possible(&places, 1, "PowerShell"), [0, 1, 2, 4], "a renamed tab hides any of them");
+        assert_eq!(possible(&places, 3, "PowerShell"), [4]);
     }
 
     #[test]

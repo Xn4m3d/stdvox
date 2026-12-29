@@ -13,6 +13,8 @@ fn main() {
         "behind",
         "voice",
         "show_session",
+        "copy_text",
+        "texts_height",
         "options",
         "set_options",
         "reset_options",

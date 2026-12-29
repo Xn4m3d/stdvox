@@ -22,6 +22,7 @@ use crate::core::{Core, Event, Key, Phase, Shell, View};
 use crate::options::{Look, Settings, Shortcuts};
 use placement::{Rect, Side, layout, place};
 use serde::Serialize;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,6 +37,7 @@ const VULKAN: &str = "vulkan-1.dll";
 /// One transparent window; the page draws the glass in it. Room for the rail, the bubble and their shadow.
 const WINDOW: (f64, f64) = (740.0, 560.0);
 const MARGIN: f64 = 12.0;
+const BUBBLE: f64 = 380.0;
 const SETTLES: Duration = Duration::from_millis(700);
 
 type Place = Option<(Rect, Side)>;
@@ -47,14 +49,33 @@ struct Sensitive {
     screen: Rect,
     rail: Rect,
     open: bool,
+    window: Rect,
+    side: Side,
+    scale: f64,
 }
 
 impl Sensitive {
     /// Never beyond its own screen: a game on the other side of the edge keeps its whole surface.
-    fn holds(&self, cursor: (i32, i32), around: i32) -> bool {
-        self.screen.contains(cursor, 0) && self.rail.contains(cursor, around)
+    fn holds(&self, cursor: (i32, i32), around: i32, texts: u32) -> bool {
+        self.screen.contains(cursor, 0) && (self.rail.contains(cursor, around) || self.texts(texts).is_some_and(|t| t.contains(cursor, around)))
+    }
+
+    /// Where the last texts are, next to the open rail. Must match `bubbleBox` in `App.vue`.
+    fn texts(&self, height: u32) -> Option<Rect> {
+        let px = |size: f64| (size * self.scale).round() as i32;
+        let (w, h) = (px(BUBBLE), px(f64::from(height)));
+        let x = match self.side {
+            Side::Left => self.rail.x + self.rail.w + px(MARGIN),
+            Side::Right => self.rail.x - px(MARGIN) - w,
+        };
+        let y = self.rail.y.min(self.window.y + self.window.h - h - px(24.0));
+        (self.open && height > 0).then_some(Rect { x, y, w, h })
     }
 }
+
+/// Height of the last texts as the page has drawn them, 0 when they are not shown.
+#[derive(Default)]
+struct Texts(AtomicU32);
 
 const OPENS_AFTER: Duration = Duration::from_millis(150);
 const CLOSES_AFTER: Duration = Duration::from_millis(400);
@@ -68,9 +89,10 @@ fn watch_mouse(window: WebviewWindow, zone: Zone, events: Sender<Event>) {
             std::thread::sleep(Duration::from_millis(40));
             let zone = zone.lock().ok().and_then(|z| *z);
             let cursor = win::free_cursor();
+            let texts = window.state::<Texts>().0.load(Ordering::Relaxed);
             // Only the open list takes the clicks: the rest of the window is empty and must let them through.
             if cursor.is_some() || zone.is_none() {
-                let wanted = zone.zip(cursor).is_some_and(|(z, at)| z.open && z.holds(at, 0));
+                let wanted = zone.zip(cursor).is_some_and(|(z, at)| z.open && z.holds(at, 0, texts));
                 if wanted != catches && window.set_ignore_cursor_events(!wanted).is_ok() {
                     catches = wanted;
                 }
@@ -80,7 +102,7 @@ fn watch_mouse(window: WebviewWindow, zone: Zone, events: Sender<Event>) {
                 continue;
             };
             let Some(cursor) = cursor else { continue };
-            if zone.holds(cursor, if zone.open { 14 } else { 6 }) == zone.open {
+            if zone.holds(cursor, if zone.open { 14 } else { 6 }, texts) == zone.open {
                 since = None;
             } else if since.get_or_insert_with(Instant::now).elapsed() >= if zone.open { CLOSES_AFTER } else { OPENS_AFTER } {
                 since = None;
@@ -97,6 +119,19 @@ fn show_session(sid: String, settings: State<Settings>) {
     if let Ok(events) = settings.events.lock() {
         let _ = events.send(Event::Show(sid));
     }
+}
+
+#[tauri::command]
+fn copy_text(index: usize, settings: State<Settings>) {
+    if let Ok(events) = settings.events.lock() {
+        let _ = events.send(Event::Copy(index));
+    }
+}
+
+/// Only the page knows how tall its texts are; the window takes the clicks there.
+#[tauri::command]
+fn texts_height(height: u32, texts: State<Texts>) {
+    texts.0.store(height.min(WINDOW.1 as u32), Ordering::Relaxed);
 }
 
 /// Must match `App.vue`. At rest the rail is a thin line against the edge; the mouse or the voice opens it.
@@ -260,17 +295,21 @@ impl Windows {
         }
         self.let_through(view, window)?;
         self.app.emit("view", state)?;
-        if view.rows.is_empty() && view.phase == Phase::Rest {
+        let empty = view.rows.is_empty() && view.recent.is_empty();
+        if empty && view.phase == Phase::Rest {
             self.window.hide()?
         } else {
             self.window.show()?
         }
         if let Ok(mut zone) = self.zone.lock() {
             let rail = against_edge(px(rail_size(view)), if view.open { MARGIN } else { 0.0 });
-            *zone = (view.phase == Phase::Rest && !view.rows.is_empty()).then_some(Sensitive {
+            *zone = (matches!(view.phase, Phase::Rest | Phase::Message) && !empty).then_some(Sensitive {
                 screen,
                 rail,
                 open: view.peek,
+                window,
+                side,
+                scale,
             });
         }
         self.shown = Some(now);
@@ -313,6 +352,10 @@ impl Shell for Windows {
         }
         self.keys_taken = take && result.is_ok();
         result.is_ok() || !take
+    }
+
+    fn copy(&mut self, text: &str) -> bool {
+        self.window.hwnd().is_ok_and(|w| win::copy(w.0 as isize, text))
     }
 }
 
@@ -464,10 +507,19 @@ fn check(args: &[String]) -> Result<String, String> {
         let title = win::title(window);
         let front = focus::local_in(window, &title, &all).or_else(|| focus::remote_titled(&title, &all).map(|s| s.sid.clone()));
         let mark = |s: &sessions::Session| if front.as_ref() == Some(&s.sid) { ">" } else { " " };
-        return Ok(all
+        let list: String = all
             .iter()
             .map(|s| format!("{} {:>7} min  {:8} {:10} {}\n", mark(s), s.age_ms / 60_000, s.status, s.host, s.name))
-            .collect());
+            .collect();
+        let started = Instant::now();
+        let typed = match focus::check(window, &config.remotes) {
+            Ok(_) => "yes".to_owned(),
+            Err(why) => format!("{why:?}"),
+        };
+        return Ok(format!(
+            "{list}may be typed in: {typed}, known after {} ms",
+            started.elapsed().as_millis()
+        ));
     }
     if args[1] == "--microphones" {
         let started = Instant::now();
@@ -528,11 +580,14 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| options::open(app)))
         .manage(Latest::default())
         .manage(Behind::default())
+        .manage(Texts::default())
         .invoke_handler(tauri::generate_handler![
             latest,
             behind,
             voice,
             show_session,
+            copy_text,
+            texts_height,
             options::options,
             options::set_options,
             options::reset_options,
@@ -555,4 +610,44 @@ fn main() {
                 models::pause_all();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clicks_are_taken_where_the_page_draws_the_last_texts() {
+        // Same numbers as measured in the page, for a window at the origin.
+        let window = Rect { x: 0, y: 0, w: 740, h: 560 };
+        let zone = |side, x| Sensitive {
+            screen: window,
+            rail: Rect { x, y: 193, w: 290, h: 174 },
+            open: true,
+            window,
+            side,
+            scale: 1.0,
+        };
+        let right = zone(Side::Right, 438);
+        assert_eq!(
+            right.texts(228),
+            Some(Rect {
+                x: 46,
+                y: 193,
+                w: 380,
+                h: 228
+            })
+        );
+        assert_eq!(
+            zone(Side::Left, 12).texts(438),
+            Some(Rect {
+                x: 314,
+                y: 98,
+                w: 380,
+                h: 438
+            })
+        );
+        assert!(right.holds((60, 300), 0, 228) && !right.holds((60, 300), 0, 0) && !right.holds((60, 500), 0, 228));
+        assert!(Sensitive { open: false, ..right }.texts(228).is_none());
+    }
 }

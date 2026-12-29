@@ -3,7 +3,7 @@
 use crate::placement::Rect;
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT, UNICODE_STRING,
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, GlobalFree, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT, UNICODE_STRING,
 };
 use windows_sys::Win32::Globalization::{GetUserDefaultLocaleName, GetUserDefaultUILanguage};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -16,15 +16,18 @@ use windows_sys::Win32::System::Console::{
     AttachConsole, CONSOLE_SCREEN_BUFFER_INFO, COORD, FreeConsole, GetConsoleScreenBufferInfo, GetConsoleTitleW, GetConsoleWindow, INPUT_RECORD,
     INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, SetStdHandle, WriteConsoleInputW,
 };
+use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_CONTROL, VK_LBUTTON, VK_LWIN,
-    VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK,
+    MapVirtualKeyW, SendInput, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7,
+    VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
@@ -269,6 +272,37 @@ impl Drop for Console {
     }
 }
 
+/// The keys that change place with the keyboard, by the name the shortcuts give them.
+const PRINTED: [(u16, &str); 11] = [
+    (VK_OEM_1, "Semicolon"),
+    (VK_OEM_PLUS, "Equal"),
+    (VK_OEM_COMMA, "Comma"),
+    (VK_OEM_MINUS, "Minus"),
+    (VK_OEM_PERIOD, "Period"),
+    (VK_OEM_2, "Slash"),
+    (VK_OEM_3, "Backquote"),
+    (VK_OEM_4, "BracketLeft"),
+    (VK_OEM_5, "Backslash"),
+    (VK_OEM_6, "BracketRight"),
+    (VK_OEM_7, "Quote"),
+];
+
+/// Name of the key left of the 1, whatever is printed on it.
+pub fn corner_key() -> &'static str {
+    // SAFETY: translates a number.
+    let key = unsafe { MapVirtualKeyW(0x29, MAPVK_VSC_TO_VK) };
+    PRINTED.iter().find(|(k, _)| u32::from(*k) == key).map_or("Backquote", |(_, name)| name)
+}
+
+/// What this keyboard has on those keys.
+pub fn printed() -> Vec<(&'static str, String)> {
+    let on = |key: u16| {
+        // SAFETY: translates a number. The high bit tells a dead key.
+        char::from_u32(unsafe { MapVirtualKeyW(u32::from(key), MAPVK_VK_TO_CHAR) } & 0xFFFF).filter(|c| !c.is_control())
+    };
+    PRINTED.iter().filter_map(|(key, name)| Some((*name, on(*key)?.to_string()))).collect()
+}
+
 /// Window and title of the terminal a process runs in. Windows Terminal owns the hidden window of each of its consoles.
 pub fn terminal_of(pid: u32) -> Option<(isize, String)> {
     let mut title = [0u16; 512];
@@ -501,8 +535,8 @@ pub fn log_to(file: std::fs::File) {
     unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) };
 }
 
-/// Types into a window once the user has let go of the modifier keys, and only while it stays the active one.
-pub fn type_in_window(window: isize, text: &str) -> bool {
+/// Waits until the user has let go of the modifier keys: held, they would turn the text into shortcuts.
+pub fn keys_let_go() -> bool {
     let held = || {
         // SAFETY: reads the state of a key.
         [VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN]
@@ -515,6 +549,14 @@ pub fn type_in_window(window: isize, text: &str) -> bool {
             return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    true
+}
+
+/// Types into a window, only while it stays the active one and `ready` agrees.
+pub fn type_in_window(window: isize, text: &str, ready: impl Fn() -> bool) -> bool {
+    if !keys_let_go() {
+        return false;
     }
     let key = |unit: u16, up: u32| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -532,8 +574,40 @@ pub fn type_in_window(window: isize, text: &str) -> bool {
     // SAFETY: the pointer, count and size describe the slice.
     inputs.chunks(64).all(|part| {
         foreground().is_some_and(|f| f.window == window)
+            && ready()
             && unsafe { SendInput(part.len() as u32, part.as_ptr(), size_of::<INPUT>() as i32) } == part.len() as u32
     })
+}
+
+/// Puts a text in the clipboard, as Ctrl + C would.
+pub fn copy(owner: isize, text: &str) -> bool {
+    const CF_UNICODETEXT: u32 = 13;
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // Another program may hold it for an instant.
+    // SAFETY: a stale window makes the call fail.
+    let open = (0..10).any(|_| unsafe { OpenClipboard(owner as HWND) } != 0 || {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        false
+    });
+    if !open {
+        return false;
+    }
+    // SAFETY: the block is large enough for the text and its final zero. It belongs to Windows once given, to us before.
+    unsafe {
+        let block = GlobalAlloc(GMEM_MOVEABLE, size_of_val(text.as_slice()));
+        let memory = if block.is_null() { std::ptr::null_mut() } else { GlobalLock(block) };
+        let mut done = false;
+        if !memory.is_null() {
+            std::ptr::copy_nonoverlapping(text.as_ptr(), memory.cast(), text.len());
+            GlobalUnlock(block);
+            done = EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT, block).is_null();
+        }
+        if !done && !block.is_null() {
+            GlobalFree(block);
+        }
+        CloseClipboard();
+        done
+    }
 }
 
 #[cfg(test)]

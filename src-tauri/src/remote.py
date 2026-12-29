@@ -64,6 +64,12 @@ def holds(box, text):
     return box[0] == squeeze(text) or (folded and len(text) > 200)
 
 
+def state(s):
+    """Same rule in sessions.rs."""
+    status = s.get("status", "")
+    return "asking" if status == "waiting" and s.get("waitingFor") == "input needed" else status
+
+
 def list_sessions():
     print("OK")
     # Title that tmux gives to the terminal when this pane is the one it shows, and whether it shows it now.
@@ -77,7 +83,9 @@ def list_sessions():
             name = " ".join(str(s.get("name") or os.path.basename(s.get("cwd", ""))).split())
             active = max(s.get("promptedAt") or 0, s.get("statusUpdatedAt") or 0)
             shown, title = panes.get(pane_of(s), (False, ""))
-            print(s["pid"], s["sessionId"], s.get("status", ""), max(0, int(time.time() * 1000 - active)), int(shown), title, name, sep="\t")
+            print(s["pid"], s["sessionId"], state(s), max(0, int(time.time() * 1000 - active)), int(shown), title, name, sep="\t")
+    # Without this line, the answer was cut off: a session may be missing.
+    print("END")
 
 
 def send():
@@ -94,7 +102,7 @@ def send():
 
     def ready():
         now = load(path) or {}
-        return now.get("sessionId") == SID and now.get("status") in ("idle", "busy") and in_front(PID, tty)
+        return now.get("sessionId") == SID and now.get("status") in ("idle", "busy", "shell") and in_front(PID, tty)
 
     if mode != "0":
         tmux("send-keys", "-t", pane, "-X", "cancel")

@@ -24,8 +24,20 @@ pub struct Session {
 
 /// Allowlist: in any other state (permission prompt, unknown) the session must be answered by hand.
 pub fn can_receive(status: &str) -> bool {
-    matches!(status, "idle" | "busy")
+    matches!(status, "idle" | "busy" | IDLE_WITH_A_COMMAND)
 }
+
+/// Claude has finished its answer, but a command it started still runs in the background.
+const IDLE_WITH_A_COMMAND: &str = "shell";
+
+/// What the user dictates into the terminal in front of them, as they would type it. Not into a permission prompt, where
+/// a digit or a letter is an approval; an answer to a question of Claude is welcome.
+pub fn can_be_typed_in(status: &str) -> bool {
+    can_receive(status) || status == ASKING
+}
+
+/// Claude has a question for the user; a plan to approve counts as a permission. Same rule in `remote.py`.
+const ASKING: &str = "asking";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,9 +53,21 @@ pub struct Entry {
     #[serde(default)]
     pub status: String,
     #[serde(default)]
+    pub waiting_for: Option<String>,
+    #[serde(default)]
     pub prompted_at: Option<u64>,
     #[serde(default)]
     pub status_updated_at: Option<u64>,
+}
+
+impl Entry {
+    pub fn state(&self) -> String {
+        if self.status == "waiting" && self.waiting_for.as_deref() == Some("input needed") {
+            ASKING.into()
+        } else {
+            self.status.clone()
+        }
+    }
 }
 
 fn registry() -> Option<PathBuf> {
@@ -72,8 +96,8 @@ pub fn list_local() -> Vec<Session> {
             pid: e.pid,
             age_ms: now.saturating_sub(e.prompted_at.max(e.status_updated_at).unwrap_or(0)),
             name: display_name(&e),
+            status: e.state(),
             sid: e.session_id,
-            status: e.status,
             title: String::new(),
             shown: false,
         })
@@ -92,7 +116,7 @@ fn display_name(e: &Entry) -> String {
 /// Parses the answer of `remote.py list`. `None` when the host did not answer properly.
 pub fn parse_remote(host: &str, target: &str, answer: &str) -> Option<Vec<Session>> {
     let mut lines = answer.lines();
-    if lines.next()?.trim() != "OK" {
+    if lines.next()?.trim() != "OK" || lines.next_back()?.trim() != "END" {
         return None;
     }
     let parse = |line: &str| {
@@ -118,19 +142,32 @@ mod tests {
 
     #[test]
     fn remote_answer_is_parsed_and_broken_lines_are_skipped() {
-        let list = parse_remote("L", "u@h", "OK\n12\tabc\tidle\t500\t1\tL:é\tMon projet é\nbroken\n").unwrap();
+        let list = parse_remote("L", "u@h", "OK\n12\tabc\tidle\t500\t1\tL:é\tMon projet é\nbroken\nEND\n").unwrap();
         assert_eq!(
             (list.len(), list[0].pid, list[0].age_ms, list[0].name.as_str()),
             (1, 12, 500, "Mon projet é")
         );
         assert!(list[0].shown && list[0].title == "L:é");
+        assert_eq!(parse_remote("L", "u@h", "OK\n12\tabc\tidle\t500\t1\tL:é\tA\n"), None, "cut off");
+        assert_eq!(parse_remote("L", "u@h", "OK\nEND\n"), Some(Vec::new()));
         assert_eq!(parse_remote("L", "u@h", ""), None);
         assert_eq!(parse_remote("L", "u@h", "Traceback"), None);
     }
 
     #[test]
     fn a_pending_permission_or_an_unknown_state_never_receives() {
-        assert!(can_receive("idle") && can_receive("busy"));
-        assert!(!can_receive("waiting") && !can_receive("") && !can_receive("shell"));
+        assert!(can_receive("idle") && can_receive("busy") && can_receive("shell"));
+        assert!(!can_receive("waiting") && !can_receive("") && !can_receive("unheard of"));
+        for (waiting_for, typed) in [
+            (Some("input needed"), true),
+            (Some("permission prompt"), false),
+            (Some("something new"), false),
+            (None, false),
+        ] {
+            let entry = serde_json::json!({"pid": 1, "sessionId": "a", "status": "waiting", "waitingFor": waiting_for});
+            let state = serde_json::from_value::<Entry>(entry).unwrap().state();
+            assert!(!can_receive(&state) && can_be_typed_in(&state) == typed, "{waiting_for:?}");
+        }
+        assert!(can_be_typed_in("shell") && !can_be_typed_in("") && !can_be_typed_in("unheard of"));
     }
 }
