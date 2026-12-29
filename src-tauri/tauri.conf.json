@@ -6,7 +6,8 @@
     "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:5183",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "windows": { "staticVCRuntime": false }
   },
   "app": {
     "windows": [],

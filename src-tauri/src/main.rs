@@ -431,6 +431,27 @@ fn shortcut_plugin(main: Shortcuts, keys: Vec<(Shortcut, Key)>, events: Sender<E
         .build()
 }
 
+/// Why this PC cannot run the speech engine, which would otherwise end the program without a word.
+fn unsuitable() -> Option<String> {
+    // Same list as in `.cargo/config.toml`.
+    let processor =
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c") && is_x86_feature_detected!("bmi2");
+    if !processor {
+        return Some(say!(
+            "Saywhere needs a processor with AVX2 (most PCs since 2013). This one does not have it.",
+            "Saywhere a besoin d'un processeur avec AVX2 (la plupart des PC depuis 2013). Celui-ci ne l'a pas."
+        ));
+    }
+    // Needed even on the processor. From the system folder only.
+    if !win::has_library(VULKAN) {
+        return Some(say!(
+            "Saywhere needs {VULKAN}, which comes with the driver of the graphics card (AMD, Intel or NVIDIA).\n\nUpdate this driver, then start Saywhere again.",
+            "Saywhere a besoin de {VULKAN}, fourni avec le pilote de la carte graphique (AMD, Intel ou NVIDIA).\n\nMets ce pilote à jour, puis relance Saywhere."
+        ));
+    }
+    None
+}
+
 /// `--transcribe desk|game <16 kHz mono wav>`, `--sessions` and `--microphones`: checks without microphone nor window.
 fn check(args: &[String]) -> Result<String, String> {
     let config = config::load()?;
@@ -464,9 +485,8 @@ fn check(args: &[String]) -> Result<String, String> {
         };
         return Ok(all.iter().map(line).chain([format!("{time} ms\n")]).collect());
     }
-    // From the system folder only, like at a normal start.
-    if !win::has_library(VULKAN) {
-        return Err(format!("{VULKAN} is missing"));
+    if let Some(reason) = unsuitable() {
+        return Err(reason);
     }
     let profile = if args.get(2).is_some_and(|m| m == "game") {
         config.game
@@ -499,13 +519,9 @@ fn main() {
         }
         _ => {}
     }
-    // The speech engine needs it even on the processor, and would end the program without a word.
-    if !win::has_library(VULKAN) {
-        lang::set("auto");
-        return win::message(&say!(
-            "Saywhere needs {VULKAN}, which comes with the driver of the graphics card (AMD, Intel or NVIDIA).\n\nUpdate this driver, then start Saywhere again.",
-            "Saywhere a besoin de {VULKAN}, fourni avec le pilote de la carte graphique (AMD, Intel ou NVIDIA).\n\nMets ce pilote à jour, puis relance Saywhere."
-        ));
+    lang::set("auto");
+    if let Some(reason) = unsuitable() {
+        return win::message(&reason);
     }
     tauri::Builder::default()
         // Started a second time, from the Start menu for example: the user is looking for it.

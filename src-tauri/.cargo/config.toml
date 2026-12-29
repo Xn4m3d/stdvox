@@ -1,0 +1,10 @@
+# What makes the program run on other PCs than the one that builds it.
+
+# The C++ library inside the program: a new Windows does not have it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]
+
+# The same for the speech engine, which would also be built for the very processor of this PC. AVX2 exists since 2013;
+# `main` checks that it is there.
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_BMI2=ON -DGGML_FMA=ON -DGGML_F16C=ON"

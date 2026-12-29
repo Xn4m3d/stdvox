@@ -33,7 +33,7 @@ Speech is recognised on your own PC. No account, no subscription, no recording s
 
 ![First start: choosing a model](docs/images/first-start.png)
 
-**You need** 64-bit Windows 10 or 11, and an up-to-date graphics driver from AMD, Intel or NVIDIA (it provides Vulkan). A dedicated graphics card helps but is not required.
+**You need** 64-bit Windows 10 or 11, a processor with AVX2 (most PCs since 2013) and an up-to-date graphics driver from AMD, Intel or NVIDIA (it provides Vulkan). A dedicated graphics card helps but is not required.
 
 To uninstall, use *Installed apps* in Windows. You will be asked whether to delete the models and settings as well.
 
