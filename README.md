@@ -8,7 +8,7 @@ Speech is recognised on your own PC. No account, no subscription, no recording s
 
 <sub>Staged with made-up sessions; the overlay is the real one.</sub>
 
-> **Beta.** Saywhere is young and has only been tried on a few machines. Please tell me what breaks.
+> **Beta.** Saywhere is young and has only been tried on one PC so far, with Windows 11 and an NVIDIA card. Please tell me what breaks.
 
 ## What it does
 
