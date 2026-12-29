@@ -30,9 +30,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, IsIconic, IsWindowVisible, MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SetForegroundWindow, SetWindowDisplayAffinity,
-    ShowWindow, SwitchToThisWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    ES_READONLY, EnumWindows, GA_ROOTOWNER, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetGUIThreadInfo, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONERROR, MB_OK,
+    MessageBoxW, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, SwitchToThisWindow,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 /// What the user is looking at.
@@ -553,10 +554,50 @@ pub fn keys_let_go() -> bool {
     true
 }
 
+/// The text area of the Windows 11 Notepad that has the cursor. Keys that come fast get mixed up in it: it repeats
+/// some letters and loses others, whichever program sends them.
+fn notepad_area(window: isize) -> Option<HWND> {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        // SAFETY: numbers and null handles.
+        ..unsafe { std::mem::zeroed() }
+    };
+    // SAFETY: the structure gives its own size; no process number is asked for.
+    let known = unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(window as HWND, std::ptr::null_mut()), &mut info) } != 0;
+    let area = info.hwndFocus;
+    (known && !area.is_null() && class_name(area) == "RichEditD2DPT").then_some(area)
+}
+
+/// Puts the text where the cursor is, in one go, as a paste would. Undo works.
+fn insert(area: HWND, text: &str) -> bool {
+    const EM_REPLACESEL: u32 = 0x00C2;
+    // This message would write even where the user cannot.
+    // SAFETY: reads a number.
+    if unsafe { GetWindowLongW(area, GWL_STYLE) } & ES_READONLY != 0 {
+        return false;
+    }
+    let text = wide(text);
+    // SAFETY: Windows copies the text, which ends with a zero, for the other program.
+    unsafe {
+        SendMessageTimeoutW(
+            area,
+            EM_REPLACESEL,
+            1,
+            text.as_ptr() as LPARAM,
+            SMTO_ABORTIFHUNG,
+            3000,
+            std::ptr::null_mut(),
+        ) != 0
+    }
+}
+
 /// Types into a window, only while it stays the active one and `ready` agrees.
 pub fn type_in_window(window: isize, text: &str, ready: impl Fn() -> bool) -> bool {
     if !keys_let_go() {
         return false;
+    }
+    if let Some(area) = notepad_area(window) {
+        return foreground().is_some_and(|f| f.window == window) && ready() && insert(area, text);
     }
     let key = |unit: u16, up: u32| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -638,6 +679,14 @@ mod tests {
         w: 900,
         h: 700,
     };
+
+    /// `SAYWHERE_WINDOW` is the number of an empty window in front, whose content is read afterwards.
+    #[test]
+    #[ignore = "types into a real window"]
+    fn types_into_a_real_window() {
+        let window = std::env::var("SAYWHERE_WINDOW").unwrap().parse().unwrap();
+        assert!(type_in_window(window, &std::env::var("SAYWHERE_TEXT").unwrap(), || true));
+    }
 
     #[test]
     fn a_full_screen_program_takes_its_screen_only() {
