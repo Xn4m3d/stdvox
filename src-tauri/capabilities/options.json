@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "options",
+  "description": "The options window can only call the commands of options.rs, and read how loud the voice is.",
+  "windows": ["options"],
+  "permissions": [
+    "allow-voice",
+    "allow-options",
+    "allow-set-options",
+    "allow-reset-options",
+    "allow-pause-shortcuts",
+    "allow-set-startup",
+    "allow-download",
+    "allow-stop-download",
+    "allow-downloads",
+    "allow-remove-model",
+    "allow-try-microphone",
+    "allow-hosts",
+    "allow-open-folder",
+    "allow-open-licences"
+  ]
+}

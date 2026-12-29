@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "The overlay draws what it is told and can only ask to show a session.",
+  "windows": ["overlay"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-latest",
+    "allow-behind",
+    "allow-voice",
+    "allow-show-session"
+  ]
+}

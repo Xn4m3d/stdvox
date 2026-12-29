@@ -1,0 +1,36 @@
+:root{color-scheme:dark;--tx:#fbfcfd;--tx2:#dbe1e8;--wait:#ffd08a;--ac:#9be7f2;font:15px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body,#app{height:100%;background:transparent;overflow:hidden}
+body{color:var(--tx);user-select:none;cursor:default}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+/* Row heights must match rail_size() in main.rs. */
+.rail{position:fixed;list-style:none;display:grid;grid-auto-rows:30px;padding:6px 0;overflow:hidden}
+.rail.open{grid-auto-rows:54px;padding:6px}
+.rail li{min-width:0;border-radius:18px;transition:background-color .18s,box-shadow .18s}
+.rail li.on{background:#ffffff1f;box-shadow:0 0 0 1px #ffffff4d inset}
+.rail li.hint{box-shadow:0 0 0 1px #ffffff40 inset}
+.line{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:100%;min-width:0;border-radius:18px}
+.open .line{padding:0 14px;justify-content:flex-start}
+.open.right .line{flex-direction:row-reverse;text-align:right}
+button.line{cursor:pointer;transition:background-color .15s,transform .15s}
+button.line:hover{background:#ffffff1f}
+.on .sub,button.line:hover .sub{color:var(--tx)}
+button.line:active{background:#ffffff38;transform:scale(.98)}
+button.line:focus-visible{box-shadow:0 0 0 2px var(--ac) inset}
+.mark{width:12px;height:12px;flex:none}
+.mark.idle{border:2px solid var(--tx2);border-radius:50%}
+.mark.busy{border-radius:50%;background:var(--tx2)}
+.mark.waiting{background:var(--wait);clip-path:polygon(50% 4%,100% 96%,0 96%)}
+.text{display:grid;min-width:0;flex:1}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx2);font-size:13px}
+.bubble{position:fixed;width:380px;min-height:66px;padding:14px 20px;display:grid;align-content:center;gap:6px}
+.main{font-size:17px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:16;overflow:hidden;overflow-wrap:anywhere}
+.main.live{color:var(--ac)}
+.trouble .main{color:var(--wait)}
+.plain{background:#11151b;border-radius:24px;box-shadow:0 0 0 1px #ffffff40 inset}
+.line-at-rest{position:fixed;background:var(--tx2);opacity:.5}
+.fade-enter-active{transition:opacity .22s ease-out .09s}
+.fade-leave-active{transition:opacity .09s ease-in}
+.fade-enter-from,.fade-leave-to{opacity:0}
+@media (prefers-reduced-motion:reduce){*,*::before{transition-duration:.01s!important;transition-delay:0s!important}}

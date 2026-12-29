@@ -1,0 +1,15 @@
+The models are GGUF conversions (Q8_0, quantised) published by handy-computer on
+https://huggingface.co/handy-computer. They are not part of the installer.
+
+Cohere Transcribe 2 and Cohere Transcribe 2 Nano, by Cohere Labs (Apache License 2.0)
+  https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+Parakeet Ultra, by Moondream, from NVIDIA parakeet-tdt-0.6b-v3 (Creative Commons Attribution 4.0)
+  https://huggingface.co/moondream/parakeet-ultra
+  Changes: converted to GGUF and quantised. Licence: https://creativecommons.org/licenses/by/4.0/
+GigaAM Multilingual v2, by Sber (MIT)
+  https://huggingface.co/ai-sage/GigaAM-Multilingual-v2
+Whisper large-v3-turbo, by OpenAI (MIT)
+  https://huggingface.co/openai/whisper-large-v3-turbo
+
+src-tauri/src/warmup.wav is the beginning of the inaugural address of John F. Kennedy (1961), in the public
+domain, taken from the samples of whisper.cpp.
