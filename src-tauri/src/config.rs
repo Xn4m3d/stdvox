@@ -50,6 +50,13 @@ pub enum Press {
     Toggle,
 }
 
+/// What the model hears, and what the user wants instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Replacement {
+    pub heard: String,
+    pub written: String,
+}
+
 /// A single shortcut can do for both: pressed twice quickly, it dictates to this one instead.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,8 +88,13 @@ pub struct Config {
     pub doubled: Doubled,
     /// Empty or unknown to a model: it finds the language by itself.
     pub language: String,
-    /// "Euh" and "um" are left out of the text.
+    /// "Euh", "um" and small words said twice are left out of the text.
     pub drop_hesitations: bool,
+    /// "Comma" or "new line" are written as such.
+    pub spoken_punctuation: bool,
+    /// So that the next dictation does not stick to this one.
+    pub space_after: bool,
+    pub replacements: Vec<Replacement>,
     /// Language of the interface: "en", "fr", or "auto" to follow Windows.
     pub interface: String,
     /// A message can be sent, redirected or dropped by voice.
@@ -116,6 +128,9 @@ impl Default for Config {
             doubled: Doubled::default(),
             language,
             drop_hesitations: true,
+            spoken_punctuation: true,
+            space_after: true,
+            replacements: Vec::new(),
             interface: "auto".into(),
             voice_commands: true,
             send_words,
@@ -265,6 +280,9 @@ fn check(config: Config) -> Result<Config, String> {
         return Err(say!("impossible number of threads", "nombre de fils de calcul impossible"));
     }
     crate::routing::check_words(&config.send_words, &config.cancel_words)?;
+    if config.replacements.len() > 300 || config.replacements.iter().any(|r| r.heard.len() > 200 || r.written.len() > 2000) {
+        return Err(say!("This list of words is too long.", "Cette liste de mots est trop longue."));
+    }
     let name = |i: usize| config.remotes[i].name.trim();
     if (0..config.remotes.len()).any(|i| name(i).is_empty() || (0..i).any(|j| name(i) == name(j))) {
         return Err(say!("Each computer needs its own name.", "Chaque ordinateur doit avoir son propre nom."));

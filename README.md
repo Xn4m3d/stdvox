@@ -18,7 +18,7 @@ Speech is recognised on your own PC. No account, no subscription, no recording s
 - **It picks the session for you**: the one in the terminal you are looking at, or else the last active one. Start with a name (“Tell the checkout page to…”) to choose another, or use the arrow keys.
 - **Nothing is sent without your say-so**, and never into a session that is waiting for a permission or already holds a draft.
 - **Nothing you said is lost**: rest the mouse on the edge of the screen to see your last four texts, and click one to copy it.
-- **Your “um” and “uh” are left out** of the text. You can turn that off.
+- **The text is tidied up as you meant it**: “um” and “uh” are left out, “comma”, “question mark” or “new line” are written as such, and names the model gets wrong are replaced with yours. In French and English; each can be turned off.
 - **It stays out of the way**: a thin line at the edge of the screen when idle. When an app is in full screen, the overlay moves to your other screen and your voice alone is enough: “send”, “next”, “cancel”.
 - **Remote sessions too**: Claude Code running in tmux on another computer, over SSH.
 - **English and French interface**, 14 to 100 spoken languages depending on the model.

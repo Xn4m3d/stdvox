@@ -195,55 +195,6 @@ pub fn command(text: &str, send: &[String], cancel: &[String]) -> Option<Command
     }
 }
 
-/// Whether a word is only the sound of someone looking for the next one, however long it lasts. In other languages some of
-/// these are real words ("um" in German and Portuguese, "heu" in Catalan).
-fn hesitation(word: &str, language: &str) -> bool {
-    let mut sound: Vec<char> = word.to_lowercase().chars().collect();
-    sound.dedup();
-    match sound.iter().collect::<String>().as_str() {
-        "euh" | "uh" | "uhm" => true,
-        "heu" => language == "fr",
-        "um" | "erm" => language == "en",
-        _ => false,
-    }
-}
-
-/// The text without its "euh" and "um", nor the commas that came with them.
-pub fn without_hesitations(text: &str, language: &str) -> String {
-    const ENDS: [char; 3] = ['.', '?', '!'];
-    let mut kept: Vec<String> = Vec::new();
-    let (mut dropped, mut capital) = (false, false);
-    for word in text.split_whitespace() {
-        let sound = word.trim_end_matches([',', ';', ':', '.', '…', '?', '!']);
-        let quoted = kept.last().is_some_and(|w| w.ends_with('«'));
-        if !quoted && hesitation(sound, language) {
-            dropped = true;
-            capital |= sound.starts_with(char::is_uppercase);
-            // It closed the sentence: the word before does it instead. An ellipsis only draws the sound out.
-            let end = &word[sound.len()..];
-            if end.len() == 1
-                && end.ends_with(ENDS)
-                && let Some(last) = kept.last_mut()
-                && !last.ends_with(ENDS)
-            {
-                last.truncate(last.trim_end_matches(',').len());
-                last.push_str(end);
-            }
-            continue;
-        }
-        let mut letters = word.chars();
-        kept.push(match letters.next() {
-            Some(first) if capital => first.to_uppercase().chain(letters).collect(),
-            _ => word.to_owned(),
-        });
-        capital = false;
-    }
-    if !dropped {
-        return text.to_owned();
-    }
-    kept.join(" ").trim_end_matches(',').to_owned()
-}
-
 /// One line that can only be read as a message: no control character, and it starts like a sentence, since
 /// Claude Code reads some first characters as a command (`/`), a shell line (`!`), a note (`#`) or a background task (`&`).
 pub fn clean(text: &str) -> String {
@@ -356,27 +307,6 @@ mod tests {
         assert_eq!(clean("& # lance"), "lance");
         assert_eq!(clean("« Oui » dit-il"), "« Oui » dit-il");
         assert_eq!(clean("fin \\"), "fin");
-    }
-
-    #[test]
-    fn hesitations_go_away_and_words_stay() {
-        let fr = |text: &str| without_hesitations(text, "fr");
-        assert_eq!(
-            fr("un texte de dictée avec euh Alt euh crochet deux fois."),
-            "un texte de dictée avec Alt crochet deux fois."
-        );
-        assert_eq!(fr("Euh, je pense que, euh, oui."), "Je pense que, oui.");
-        assert_eq!(fr("C'est fini, euh. Euuuh... on y va, heu"), "C'est fini. On y va");
-        assert_eq!(fr("Tu viens euh ?"), "Tu viens ?");
-        for untouched in ["Il a eu peur, eux aussi, heureux.", "deux  espaces", "Uh-huh, le mot « euh »"] {
-            assert_eq!(fr(untouched), untouched);
-        }
-        assert_eq!(without_hesitations("Um, I think, uh, we should erm go", "en"), "I think, we should go");
-        assert_eq!(without_hesitations("Es geht um neun, uh, los", "de"), "Es geht um neun, los");
-        assert_eq!(without_hesitations("Heu vist um gat", "ca"), "Heu vist um gat");
-        // Nothing left to read as a command, and nothing at all when there was nothing else.
-        assert_eq!(clean(&fr("euh /clear")), "clear");
-        assert_eq!(clean(&fr("Euh... euh.")), "");
     }
 
     #[test]

@@ -8,6 +8,7 @@ use crate::listen::{self, Ear, MUTED, RATE, Segmenter};
 use crate::routing::{self, Command};
 use crate::say;
 use crate::sessions::{Session, can_receive, list_local};
+use crate::text;
 use crate::win::{self, Foreground};
 use handy_recorder::Recorder;
 use serde::Serialize;
@@ -632,12 +633,7 @@ impl<S: Shell> Core<S> {
     fn heard(&mut self, result: Result<String, String>) {
         match result {
             Ok(text) => {
-                // Cleaned last: what comes first must still not be read as a command.
-                let text = if self.config.drop_hesitations {
-                    routing::clean(&routing::without_hesitations(&text, &self.config.language))
-                } else {
-                    routing::clean(&text)
-                };
+                let text = text::polish(&text, &self.config);
                 if text.is_empty() {
                     return self.say(say!("I did not catch that.", "Je n'ai rien compris."), true);
                 }
@@ -667,6 +663,7 @@ impl<S: Shell> Core<S> {
             let terminal = front.is_some_and(|f| f.terminal);
             self.set(Phase::Sending, None);
             let (events, id, text, remotes) = (self.events.clone(), self.id, self.text.clone(), self.config.remotes.clone());
+            let text = if self.config.space_after { text + " " } else { text };
             std::thread::spawn(move || events.send(Event::Typed(id, write(window, terminal, &text, &remotes))));
             return;
         }
@@ -780,7 +777,7 @@ impl<S: Shell> Core<S> {
         }
         let session = self.sessions[self.selected].clone();
         self.set(Phase::Sending, None);
-        let (events, id, text) = (self.events.clone(), self.id, self.text.clone());
+        let (events, id, text) = (self.events.clone(), self.id, text::one_line(&self.text));
         std::thread::spawn(move || events.send(Event::Sent(id, delivery::send(&session, &text))));
     }
 
@@ -1048,6 +1045,9 @@ fn write(window: isize, terminal: bool, text: &str, remotes: &[Remote]) -> Typin
         eprintln!("field: not written, the terminal took {looked} ms to know");
         return Typing::Failed;
     }
+    // A line break is Enter there: it would send what the user has not read yet.
+    let flat = text.replace('\n', " ");
+    let text = if terminal { &flat } else { text };
     let ok = win::type_in_window(window, text, || checked.as_ref().is_none_or(focus::Checked::holds));
     // Windows does not say whether the program in front did something with them.
     eprintln!(
@@ -1066,9 +1066,10 @@ fn reading(text: &str) -> Duration {
 
 /// Keeps both ends of a very long phrase, and says how much is hidden between them.
 fn shorten(text: &str) -> String {
+    let text = text::one_line(text);
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= 540 {
-        return text.to_owned();
+        return text;
     }
     let part = |c: &[char]| c.iter().collect::<String>();
     format!("{} […{}…] {}", part(&chars[..300]), chars.len() - 480, part(&chars[chars.len() - 180..]))

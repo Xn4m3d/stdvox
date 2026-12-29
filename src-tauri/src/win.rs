@@ -27,7 +27,7 @@ use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_I
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK,
     MapVirtualKeyW, SendInput, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7,
-    VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RWIN, VK_SHIFT,
+    VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_READONLY, EnumWindows, GA_ROOTOWNER, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow,
@@ -576,7 +576,7 @@ fn insert(area: HWND, text: &str) -> bool {
     if unsafe { GetWindowLongW(area, GWL_STYLE) } & ES_READONLY != 0 {
         return false;
     }
-    let text = wide(text);
+    let text = wide(text.replace('\n', "\r"));
     // SAFETY: Windows copies the text, which ends with a zero, for the other program.
     unsafe {
         SendMessageTimeoutW(
@@ -599,31 +599,42 @@ pub fn type_in_window(window: isize, text: &str, ready: impl Fn() -> bool) -> bo
     if let Some(area) = notepad_area(window) {
         return foreground().is_some_and(|f| f.window == window) && ready() && insert(area, text);
     }
-    let key = |unit: u16, up: u32| INPUT {
+    let key = |code: u16, unit: u16, flags: u32| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: 0,
+                wVk: code,
                 wScan: unit,
-                dwFlags: KEYEVENTF_UNICODE | up,
+                dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     };
-    let inputs: Vec<INPUT> = text.encode_utf16().flat_map(|u| [key(u, 0), key(u, KEYEVENTF_KEYUP)]).collect();
-    // SAFETY: the pointer, count and size describe the slice.
-    inputs.chunks(64).all(|part| {
+    let send = |part: &[INPUT]| {
         foreground().is_some_and(|f| f.window == window)
             && ready()
+            // SAFETY: the pointer, count and size describe the slice.
             && unsafe { SendInput(part.len() as u32, part.as_ptr(), size_of::<INPUT>() as i32) } == part.len() as u32
+    };
+    // Enter alone sends the message in most chats. In one piece: Shift must not stay down.
+    let new_line = [
+        key(VK_SHIFT, 0, 0),
+        key(VK_RETURN, 0, 0),
+        key(VK_RETURN, 0, KEYEVENTF_KEYUP),
+        key(VK_SHIFT, 0, KEYEVENTF_KEYUP),
+    ];
+    text.split('\n').enumerate().all(|(i, line)| {
+        let typed = |u| [key(0, u, KEYEVENTF_UNICODE), key(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)];
+        let inputs: Vec<INPUT> = line.encode_utf16().flat_map(typed).collect();
+        (i == 0 || send(&new_line)) && inputs.chunks(64).all(send)
     })
 }
 
 /// Puts a text in the clipboard, as Ctrl + C would.
 pub fn copy(owner: isize, text: &str) -> bool {
     const CF_UNICODETEXT: u32 = 13;
-    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let text = wide(text.replace('\n', "\r\n"));
     // Another program may hold it for an instant.
     // SAFETY: a stale window makes the call fail.
     let open = (0..10).any(|_| unsafe { OpenClipboard(owner as HWND) } != 0 || {

@@ -1,6 +1,6 @@
 <script setup>
 import { invoke } from '@tauri-apps/api/core';
-import { h, computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { h, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { inFrench, t } from './lang.js';
 
 const PAGES = { dictation: 'Dictation', microphone: 'Microphone', models: 'Models', claude: 'Claude', look: 'Appearance', app: 'App' };
@@ -49,6 +49,25 @@ async function setWords(name, field) {
   await set({ [name]: field.value.split(',').map((w) => w.trim()).filter(Boolean) });
   field.value = config.value[name].join(', ');
 }
+
+// ---- text
+const TEXT = [
+  ['spoken_punctuation', 'Spoken punctuation', 'Say “comma”, “question mark”, “new line”, “open quote”… and the mark is written.'],
+  ['drop_hesitations', 'Remove hesitations', '“Um”, “uh” and small words said twice are left out.'],
+  ['space_after', 'End with a space', 'So that two dictations in a row do not stick together.'],
+];
+const own = ref([]);
+watch(() => o.value && JSON.stringify(config.value.replacements), (saved) => {
+  // A line being filled in is not saved yet, and must stay.
+  if (saved && saved !== JSON.stringify(complete())) own.value = JSON.parse(saved);
+});
+const complete = () => own.value.map((r) => ({ heard: r.heard.trim(), written: r.written.trim() })).filter((r) => r.heard && r.written);
+async function addWord() {
+  if (own.value.every((r) => r.heard && r.written)) own.value.push({ heard: '', written: '' });
+  await nextTick();
+  [...document.querySelectorAll('.own')].at(-1)?.querySelector('input').focus();
+}
+const saveWords = () => set({ replacements: complete() });
 
 // ---- shortcuts
 const waiting = ref('');
@@ -338,11 +357,19 @@ onUnmounted(() => clearInterval(polling));
           <div class="row"><div><b>{{ t('How to dictate') }}</b><p>{{ config.press === 'hold' ? t('You hold the key while you speak.') : t('One press to start, one press to finish.') }}</p></div>
             <div class="seg" role="group" :aria-label="t('How to dictate')"><button v-for="[v, name] in [['hold', 'Hold'], ['toggle', 'Press']]" :key="v" type="button" :aria-pressed="config.press === v" @click="set({ press: v })">{{ t(name) }}</button></div></div>
         </section>
-        <section class="group"><h2>{{ t('Text and languages') }}</h2>
+        <section class="group"><h2>{{ t('Your text') }}</h2>
+          <div v-for="[id, name, about] in TEXT" :key="id" class="row"><div><b>{{ t(name) }}</b><p>{{ t(about) }}</p></div>
+            <button type="button" class="switch" role="switch" :aria-checked="config[id]" :aria-label="t(name)" @click="set({ [id]: !config[id] })"></button></div>
+          <div class="row"><div><b>{{ t('Your own words') }}</b><p>{{ t('For a name the model gets wrong, or a long text behind a short word.') }}</p></div>
+            <button type="button" class="btn" @click="addWord">{{ t('Add a word') }}</button></div>
+          <div v-for="(r, i) in own" :key="i" class="own">
+            <input v-model="r.heard" :aria-label="t('When you say')" :placeholder="t('When you say')" maxlength="60" autocomplete="off" @change="saveWords">
+            <input v-model="r.written" :aria-label="t('Write')" :placeholder="t('Write')" maxlength="500" autocomplete="off" @change="saveWords">
+            <button type="button" class="btn quiet" :aria-label="t('Remove {0}', r.heard)" @click="own.splice(i, 1); saveWords()">{{ t('Remove') }}</button></div>
+        </section>
+        <section class="group"><h2>{{ t('Languages') }}</h2>
           <div class="row"><div><b>{{ t('Spoken language') }}</b><p>{{ t('Some models make fewer mistakes when they know it beforehand.') }}</p></div>
             <select :value="config.language" :aria-label="t('Spoken language')" @change="set({ language: $event.target.value })"><option v-for="[v, name] in languages" :key="v" :value="v">{{ name }}</option></select></div>
-          <div class="row"><div><b>{{ t('Remove hesitations') }}</b><p>{{ t('“Um” and “uh” are left out of your text.') }}</p></div>
-            <button type="button" class="switch" role="switch" :aria-checked="config.drop_hesitations" :aria-label="t('Remove hesitations')" @click="set({ drop_hesitations: !config.drop_hesitations })"></button></div>
           <div class="row"><div><b>{{ t('Language of the app') }}</b></div>
             <div class="seg" role="group" :aria-label="t('Language of the app')"><button v-for="[v, name] in [['auto', t('Like Windows')], ['en', 'English'], ['fr', 'Français']]" :key="v" type="button" :aria-pressed="config.interface === v" @click="set({ interface: v })">{{ name }}</button></div></div>
         </section>

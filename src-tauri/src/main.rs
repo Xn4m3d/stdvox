@@ -15,6 +15,7 @@ mod placement;
 mod prompt;
 mod routing;
 mod sessions;
+mod text;
 mod win;
 
 use crate::config::Material;
@@ -541,21 +542,24 @@ fn check(args: &[String]) -> Result<String, String> {
         return Err(reason);
     }
     let profile = if args.get(2).is_some_and(|m| m == "game") {
-        config.game
+        config.game.clone()
     } else {
-        config.desk
+        config.desk.clone()
     };
     let wav = std::fs::read(args.get(3).ok_or("missing file")?).map_err(|e| e.to_string())?;
     let pcm = listen::read_wav(&wav).ok_or("not a wav file")?;
-    let engine = engine::Engine::start(config.language);
+    let engine = engine::Engine::start(config.language.clone());
     engine.prepare(&profile);
-    let mut out = String::new();
+    let (mut out, mut written) = (String::new(), String::new());
     for _ in 0..3 {
         let (tx, rx) = channel();
         let started = std::time::Instant::now();
         engine.run(&profile, pcm.clone(), move |r| drop(tx.send(r)));
-        out += &format!("{}\n{} ms\n", rx.recv().map_err(|e| e.to_string())??, started.elapsed().as_millis());
+        let heard = rx.recv().map_err(|e| e.to_string())??;
+        out += &format!("{heard}\n{} ms\n", started.elapsed().as_millis());
+        written = text::polish(&heard, &config);
     }
+    out += &format!("written: {written:?}\n");
     Ok(out)
 }
 

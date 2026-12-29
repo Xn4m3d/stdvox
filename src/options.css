@@ -28,6 +28,8 @@ nav small{margin-top:auto;padding:10px 12px;color:var(--tx2);font-size:13px}
 .group>h2{font-size:.95rem;font-weight:600;margin-bottom:2px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;min-height:60px;padding:10px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
+.own{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;gap:8px;padding:8px 0}
+.row:has(+.own){border-bottom:0}
 .row p{color:var(--tx2);font-size:13.5px;max-width:58ch}
 .row b{font-weight:500}
 
