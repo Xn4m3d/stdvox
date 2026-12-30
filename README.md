@@ -7,7 +7,7 @@
 </picture>
 </h1>
 
-**Talk instead of typing.**
+**Your voice is standard input.**
 
 Hold a key, speak, let go: your words are written where your cursor is,<br>or handed to the right Claude session.
 
