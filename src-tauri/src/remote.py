@@ -1,4 +1,4 @@
-# Runs on the remote host through `ssh host python3 -I -`; Saywhere prepends ACTION/PID/SID/TEXT_HEX.
+# Runs on the remote host through `ssh host python3 -I -`; stdvox prepends ACTION/PID/SID/TEXT_HEX.
 import glob, json, os, subprocess, sys, time
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -113,9 +113,9 @@ def send():
         return "blocked"
     print("writing", flush=True)
     # Through stdin: arguments can be read by the other accounts of the host.
-    if tmux("load-buffer", "-b", "saywhere", "-", input=text).returncode:
+    if tmux("load-buffer", "-b", "stdvox", "-", input=text).returncode:
         return "failed"
-    if tmux("paste-buffer", "-d", "-b", "saywhere", "-t", pane).returncode:
+    if tmux("paste-buffer", "-d", "-b", "stdvox", "-t", pane).returncode:
         return "typed"
     for _ in range(20):
         time.sleep(0.1)

@@ -10,7 +10,7 @@ const target = resolve('src-tauri/target');
 const env = {
   ...process.env,
   // Replaces the flags of `.cargo/config.toml`, hence the first one. The separator lets a path hold a space.
-  CARGO_ENCODED_RUSTFLAGS: ['-Ctarget-feature=+crt-static', ...[[homedir(), '~'], [resolve('.'), 'saywhere'], [cargo, 'cargo']].map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f'),
+  CARGO_ENCODED_RUSTFLAGS: ['-Ctarget-feature=+crt-static', ...[[homedir(), '~'], [resolve('.'), 'stdvox'], [cargo, 'cargo']].map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f'),
   // The password of the signing key is only for the signature below, not for every build script of the dependencies.
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: undefined,
   // Read by the C++ compiler, whatever starts it.
@@ -18,7 +18,7 @@ const env = {
 };
 execSync('npx --no-install tauri build --no-sign', { stdio: 'inherit', env });
 
-const program = readFileSync('src-tauri/target/release/saywhere.exe');
+const program = readFileSync('src-tauri/target/release/stdvox.exe');
 const found = [homedir(), `\\Users\\${userInfo().username}`, `/Users/${userInfo().username}`]
   .filter((text) => ['latin1', 'utf16le'].some((as) => program.includes(Buffer.from(text, as))));
 if (found.length) {
@@ -35,7 +35,7 @@ console.log('No personal path in the program, and nothing to install beside it.'
 // The installed apps only accept an update signed with the key of the project, which never enters the repository.
 const key = resolve(homedir(), '.tauri/saywhere.key');
 const version = /^version = "(.+)"/m.exec(readFileSync('src-tauri/Cargo.toml', 'utf8'))[1];
-const file = `Saywhere_${version}_x64-setup.exe`;
+const file = `stdvox_${version}_x64-setup.exe`;
 const folder = 'src-tauri/target/release/bundle/nsis';
 if (existsSync(key)) {
   execSync(`npx --no-install tauri signer sign -f "${key}" --app-version ${version} "${folder}/${file}"`, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '' } });
@@ -43,7 +43,7 @@ if (existsSync(key)) {
     version,
     notes: process.argv[2] ?? '',
     pub_date: new Date().toISOString(),
-    platforms: { 'windows-x86_64': { signature: readFileSync(`${folder}/${file}.sig`, 'utf8'), url: `https://github.com/Xn4m3d/saywhere/releases/download/v${version}/${file}` } },
+    platforms: { 'windows-x86_64': { signature: readFileSync(`${folder}/${file}.sig`, 'utf8'), url: `https://github.com/Xn4m3d/stdvox/releases/download/v${version}/${file}` } },
   }, null, 2));
   console.log(`To publish in the release v${version}: ${file} and latest.json, from ${folder}`);
 } else {

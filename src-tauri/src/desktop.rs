@@ -94,11 +94,11 @@ mod tests {
         assert!(!is_app(&far), "another computer cannot take its place");
     }
 
-    /// `SAYWHERE_TEXT="…" cargo test -- --ignored --exact desktop::tests::opens_the_real_app`
+    /// `STDVOX_TEXT="…" cargo test -- --ignored --exact desktop::tests::opens_the_real_app`
     #[test]
     #[ignore = "opens the Claude app"]
     fn opens_the_real_app() {
-        let text = std::env::var("SAYWHERE_TEXT").unwrap_or_default();
+        let text = std::env::var("STDVOX_TEXT").unwrap_or_default();
         assert!(installed());
         println!("{:?}", open(Desktop::Chat, &text));
     }

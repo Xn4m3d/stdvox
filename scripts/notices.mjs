@@ -42,7 +42,7 @@ for (const part of parts) for (const text of part.texts) byText.set(text, [...(b
 const line = '='.repeat(80);
 const models = readFileSync('scripts/licences/models.txt', 'utf8').trim();
 writeFileSync('THIRD-PARTY-NOTICES.txt', `${[
-  'Saywhere is under the MIT licence (see LICENSE). It is built with the software below,\nand downloads the speech models below when the user asks for them.',
+  'stdvox is under the MIT licence (see LICENSE). It is built with the software below,\nand downloads the speech models below when the user asks for them.',
   `${line}\nSpeech models and sounds\n${line}\n\n${models}`,
   `${line}\nSoftware\n${line}\n\n${parts.map((p) => `${p.name} (${p.licence})${p.url ? `\n  ${p.url}` : ''}`).join('\n')}`,
   ...[...byText].map(([text, names]) => `${line}\n${names.join(', ')}\n${line}\n\n${text}`),

@@ -645,7 +645,7 @@ pub fn has_library(name: &str) -> bool {
 
 /// For what goes wrong before the app has anything to show.
 pub fn message(text: &str) {
-    let (text, title) = (wide(text), wide("Saywhere"));
+    let (text, title) = (wide(text), wide("stdvox"));
     // SAFETY: both texts end with a zero and live until the box is closed.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR) };
 }
@@ -660,7 +660,7 @@ pub fn free_space(folder: &std::path::Path) -> Option<u64> {
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// The name of the product: the uninstaller removes the value that bears it.
-const RUN_NAME: &str = "Saywhere";
+const RUN_NAME: &str = "stdvox";
 
 fn startup_command() -> Option<String> {
     Some(format!("\"{}\"", std::env::current_exe().ok()?.display()))
@@ -892,12 +892,12 @@ mod tests {
         h: 700,
     };
 
-    /// `SAYWHERE_WINDOW` is the number of an empty window in front, whose content is read afterwards.
+    /// `STDVOX_WINDOW` is the number of an empty window in front, whose content is read afterwards.
     #[test]
     #[ignore = "types into a real window"]
     fn types_into_a_real_window() {
-        let window = std::env::var("SAYWHERE_WINDOW").unwrap().parse().unwrap();
-        assert!(type_in_window(window, &std::env::var("SAYWHERE_TEXT").unwrap(), || true));
+        let window = std::env::var("STDVOX_WINDOW").unwrap().parse().unwrap();
+        assert!(type_in_window(window, &std::env::var("STDVOX_TEXT").unwrap(), || true));
     }
 
     #[test]
@@ -919,11 +919,11 @@ mod tests {
         assert_eq!(runs_inside(me, mother, &broken), None, "the one between them has ended");
     }
 
-    /// `SAYWHERE_WINDOW=<handle>`, from a program that is not an administrator, over the window of one.
+    /// `STDVOX_WINDOW=<handle>`, from a program that is not an administrator, over the window of one.
     #[test]
     #[ignore = "looks at a real window"]
     fn sees_what_windows_protects() {
-        let window = std::env::var("SAYWHERE_WINDOW").unwrap().parse().unwrap();
+        let window = std::env::var("STDVOX_WINDOW").unwrap().parse().unwrap();
         let key = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT)) } < 0;
         println!(
             "above: {}, itself: {}, shift seen down: {key}",

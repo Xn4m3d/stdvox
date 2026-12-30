@@ -1,4 +1,4 @@
-//! Settings, in `%APPDATA%\lol.c4t.saywhere\config.json`. Created with default values at the first start.
+//! Settings, in `%APPDATA%\lol.c4t.stdvox\config.json`. Created with default values at the first start.
 
 use crate::say;
 use serde::{Deserialize, Serialize};
@@ -232,7 +232,7 @@ pub fn to_map(config: &Config) -> Result<Map<String, Value>, String> {
 }
 
 /// Named after the identifier of the app, like the folder of the settings: its uninstaller offers to remove both.
-const FOLDER: &str = "lol.c4t.saywhere";
+const FOLDER: &str = "lol.c4t.stdvox";
 
 /// What only makes sense on this PC: models, speeds, log.
 pub fn local() -> PathBuf {

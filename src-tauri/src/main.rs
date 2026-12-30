@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! Saywhere: local dictation into the active field, or into the right Claude Code session.
+//! stdvox: local dictation into the active field, or into the right Claude Code session.
 
 mod config;
 mod core;
@@ -183,7 +183,7 @@ fn behind(state: State<Behind>) -> Result<tauri::ipc::Response, ()> {
 
 fn overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
-        .title("Saywhere")
+        .title("stdvox")
         .inner_size(WINDOW.0, WINDOW.1)
         .decorations(false)
         .transparent(true)
@@ -402,7 +402,7 @@ impl Shell for Windows {
 
 fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Not before: a second start of the app ends without reaching this point.
-    let log = config::local().join("saywhere.log");
+    let log = config::local().join("stdvox.log");
     let _ = std::fs::create_dir_all(config::local());
     let _ = std::fs::rename(&log, log.with_extension("old.log"));
     if let Ok(file) = std::fs::File::create(&log) {
@@ -474,30 +474,28 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     let updates = MenuItem::with_id(app, "updates", updates::entry_text(&updates::Status::Unknown), true, None::<&str>)?;
     app.manage(options::Quit(quit.clone()));
     app.manage(updates::Entry(updates.clone()));
-    let mut tray = TrayIconBuilder::new()
-        .tooltip("Saywhere")
+    TrayIconBuilder::new()
+        .icon(tauri::include_image!("icons/tray.png"))
+        .tooltip("stdvox")
         .menu(&Menu::with_items(app, &[&options, &updates, &quit])?)
-        .show_menu_on_left_click(false);
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.on_tray_icon_event(|tray, event| {
-        if let TrayIconEvent::Click {
-            button: MouseButton::Left,
-            button_state: MouseButtonState::Up,
-            ..
-        } = event
-        {
-            options::open(tray.app_handle());
-        }
-    })
-    .on_menu_event(|app, event| match event.id().as_ref() {
-        "options" => options::open(app),
-        "updates" => options::open_at(app, "app"),
-        "quit" => app.exit(0),
-        _ => {}
-    })
-    .build(app)?;
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                options::open(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "options" => options::open(app),
+            "updates" => options::open_at(app, "app"),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
     Ok(())
 }
 
@@ -530,8 +528,8 @@ fn unsuitable() -> Option<String> {
         is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c") && is_x86_feature_detected!("bmi2");
     if !processor {
         return Some(say!(
-            "Saywhere needs a processor with AVX2 (most PCs since 2013). This one does not have it.",
-            "Saywhere a besoin d'un processeur avec AVX2 (la plupart des PC depuis 2013). Celui-ci ne l'a pas."
+            "stdvox needs a processor with AVX2 (most PCs since 2013). This one does not have it.",
+            "stdvox a besoin d'un processeur avec AVX2 (la plupart des PC depuis 2013). Celui-ci ne l'a pas."
         ));
     }
     None
@@ -658,7 +656,7 @@ fn main() {
         ])
         .setup(start)
         .build(tauri::generate_context!())
-        .expect("failed to start Saywhere")
+        .expect("failed to start stdvox")
         .run(|_, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 models::pause_all();

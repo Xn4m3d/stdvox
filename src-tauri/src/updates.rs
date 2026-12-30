@@ -1,4 +1,4 @@
-//! Looks for a new version of Saywhere, and installs it only when the user says so. The installer is signed: one that was
+//! Looks for a new version of stdvox, and installs it only when the user says so. The installer is signed: one that was
 //! not made with the key of the project is refused, wherever it comes from.
 
 use crate::core::Event;
@@ -107,8 +107,8 @@ async fn look(app: &AppHandle, quietly: bool) {
             if quietly && status != before {
                 let Status::Available { version, .. } = &status else { return };
                 app.state::<Settings>().send(Event::Notice(say!(
-                    "Saywhere {version} is out. To install it: options, App.",
-                    "Saywhere {version} est sorti. Pour l'installer : options, Application."
+                    "stdvox {version} is out. To install it: options, App.",
+                    "stdvox {version} est sorti. Pour l'installer : options, Application."
                 )));
             }
             set(app, status);

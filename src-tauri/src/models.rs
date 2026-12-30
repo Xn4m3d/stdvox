@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn a_file_is_known_by_its_fingerprint() {
-        let path = std::env::temp_dir().join(format!("saywhere-hash-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("stdvox-hash-{}", std::process::id()));
         std::fs::write(&path, b"abc").unwrap();
         let found = hash(&path).unwrap();
         std::fs::remove_file(&path).unwrap();

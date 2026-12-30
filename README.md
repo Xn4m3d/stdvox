@@ -1,14 +1,17 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="88" alt="">
-
-# Saywhere
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/stdvox-on-dark.svg">
+  <img src="docs/images/stdvox-on-light.svg" width="360" alt="stdvox">
+</picture>
+</h1>
 
 **Talk instead of typing.**
 
 Hold a key, speak, let go: your words are written where your cursor is,<br>or handed to the right Claude session.
 
-<a href="https://github.com/Xn4m3d/saywhere/releases/latest"><img src="docs/images/download.png" height="56" alt="Download for Windows"></a>
+<a href="https://github.com/Xn4m3d/stdvox/releases/latest"><img src="docs/images/download.png" height="56" alt="Download for Windows"></a>
 
 Free. No account. Your voice never leaves your PC.
 
@@ -33,7 +36,7 @@ Free. No account. Your voice never leaves your PC.
 
 ## Watching something? Stay there
 
-When a film, a game or a presentation fills one screen, Saywhere shows up on the other one. Your voice is enough.
+When a film, a game or a presentation fills one screen, stdvox shows up on the other one. Your voice is enough.
 
 <div align="center">
 <picture>
@@ -66,18 +69,18 @@ When a film, a game or a presentation fills one screen, Saywhere shows up on the
 
 ## Install it in three steps
 
-1. [Download Saywhere](https://github.com/Xn4m3d/saywhere/releases/latest) (the file ending in `setup.exe`) and open it.
+1. [Download stdvox](https://github.com/Xn4m3d/stdvox/releases/latest) (the file ending in `setup.exe`) and open it.
 2. Windows says it does not know this app: choose **More info**, then **Run anyway**. <sub>[Why?](docs/guide.md#why-does-windows-warn-me)</sub>
-3. Saywhere picks a speech model that suits your PC, checks your microphone, and you can talk.
+3. stdvox picks a speech model that suits your PC, checks your microphone, and you can talk.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-start-dark.png">
-  <img src="docs/images/first-start.png" width="560" alt="First start: Saywhere suggests a speech model that suits this PC">
+  <img src="docs/images/first-start.png" width="560" alt="First start: stdvox suggests a speech model that suits this PC">
 </picture>
 </div>
 
-> **This is a beta.** It was built and tried on a single Windows 11 PC, mostly in French. If something breaks, [tell me](https://github.com/Xn4m3d/saywhere/issues).
+> **This is a beta.** It was built and tried on a single Windows 11 PC, mostly in French. If something breaks, [tell me](https://github.com/Xn4m3d/stdvox/issues).
 
 ## Good to know
 
@@ -113,7 +116,7 @@ Claude is not required: dictation works in any app without it.
 <summary><b>Does anything go online?</b></summary>
 <br>
 
-Your voice, never. Saywhere downloads the speech models you ask for, and asks GitHub now and then whether there is a new version; you can turn that off. More in [Your privacy](docs/privacy.md).
+Your voice, never. stdvox downloads the speech models you ask for, and asks GitHub now and then whether there is a new version; you can turn that off. More in [Your privacy](docs/privacy.md).
 
 </details>
 
@@ -121,7 +124,7 @@ Your voice, never. Saywhere downloads the speech models you ask for, and asks Gi
 <summary><b>What does not work yet?</b></summary>
 <br>
 
-- Windows does not let Saywhere write into an app that runs as administrator. Your text is copied for you: press <kbd>Ctrl</kbd> + <kbd>V</kbd>.
+- Windows does not let stdvox write into an app that runs as administrator. Your text is copied for you: press <kbd>Ctrl</kbd> + <kbd>V</kbd>.
 - There is no Mac or Linux version.
 
 </details>
@@ -130,4 +133,4 @@ Your voice, never. Saywhere downloads the speech models you ask for, and asks Gi
 
 [Full guide](docs/guide.md) · [Privacy](docs/privacy.md) · [Build it yourself](docs/building.md) · [MIT license](LICENSE) · [Components and models](THIRD-PARTY-NOTICES.txt)
 
-<sub>Pictures are staged with made-up sessions; the overlay is the real one. Saywhere is an independent project, not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.</sub>
+<sub>Pictures are staged with made-up sessions; the overlay is the real one. stdvox is an independent project, not affiliated with or endorsed by Anthropic. Claude is a trademark of Anthropic.</sub>

@@ -1,4 +1,4 @@
-Saywhere is under the MIT licence (see LICENSE). It is built with the software below,
+stdvox is under the MIT licence (see LICENSE). It is built with the software below,
 and downloads the speech models below when the user asks for them.
 
 ================================================================================

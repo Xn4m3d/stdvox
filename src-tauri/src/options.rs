@@ -41,7 +41,7 @@ pub const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenP
 pub struct Quit(pub tauri::menu::MenuItem<tauri::Wry>);
 
 pub fn quit_text() -> &'static str {
-    lang::pick("Quit Saywhere", "Quitter Saywhere")
+    lang::pick("Quit stdvox", "Quitter stdvox")
 }
 
 /// What the overlay needs to know to draw itself.
@@ -85,7 +85,7 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     let window = WebviewWindowBuilder::new(app, "options", WebviewUrl::App("options.html".into()))
-        .title("Saywhere")
+        .title("stdvox")
         .inner_size(980.0, 680.0)
         .min_inner_size(420.0, 480.0)
         .center()

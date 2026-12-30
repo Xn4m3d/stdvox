@@ -1690,6 +1690,9 @@ mod tests {
         assert_eq!(core.aim(Target::Claude), Target::Field);
         core.shell.claude = false;
         assert_eq!(core.aim(Target::Claude), Target::Claude);
+        // Its row alone is enough: this PC may have no session open.
+        (core.shell.claude, core.game) = (true, false);
+        core.refresh();
         core.set(Phase::Sending, None);
         core.on(Event::Sent(7, Outcome::Opened));
         assert!(core.text.is_empty() && !core.trouble);

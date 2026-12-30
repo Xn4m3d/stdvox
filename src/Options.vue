@@ -465,7 +465,7 @@ onUnmounted(() => clearInterval(polling));
       </template>
 
       <template v-else-if="page === 'claude'">
-        <p class="lead">{{ t('Saywhere finds the open sessions by itself. Nothing leaves without your say-so.') }}</p>
+        <p class="lead">{{ t('stdvox finds the open sessions by itself. Nothing leaves without your say-so.') }}</p>
         <section class="group"><h2>{{ t('Session offered first') }}</h2>
           <div class="row"><div><b>{{ t('The one of the terminal you are in, or else the last active one') }}</b><p>{{ t('If your message starts with the name of a session, that one is chosen.') }}</p></div></div>
         </section>
@@ -503,7 +503,7 @@ onUnmounted(() => clearInterval(polling));
 
       <template v-else>
         <section class="group"><h2>{{ t('Startup') }}</h2>
-          <div class="row"><div><b>{{ t('Start with Windows') }}</b><p>{{ t('Saywhere waits in the notification area.') }}</p></div>
+          <div class="row"><div><b>{{ t('Start with Windows') }}</b><p>{{ t('stdvox waits in the notification area.') }}</p></div>
             <button type="button" class="switch" role="switch" :aria-checked="o.startup" :aria-label="t('Start with Windows')" @click="setStartup(!o.startup)"></button></div>
         </section>
         <section class="group"><h2>{{ t('Updates') }}</h2>
@@ -521,8 +521,8 @@ onUnmounted(() => clearInterval(polling));
             <button v-else type="button" class="btn" @click="resetting = true">{{ t('Restore') }}</button></div>
         </section>
         <section class="group"><h2>{{ t('About') }}</h2>
-          <div class="row"><div><b>Saywhere {{ o.version }}</b><p>{{ t('Saywhere only goes online for the models you ask for, new versions, and the computers you added.') }}</p></div></div>
-          <div class="row"><div><b>{{ t('Licenses') }}</b><p>{{ t('Saywhere is free software, under the MIT license.') }}</p></div><button type="button" class="btn" @click="ask('open_licences')">{{ t('Read') }}</button></div>
+          <div class="row"><div><b>stdvox {{ o.version }}</b><p>{{ t('stdvox only goes online for the models you ask for, new versions, and the computers you added.') }}</p></div></div>
+          <div class="row"><div><b>{{ t('Licenses') }}</b><p>{{ t('stdvox is free software, under the MIT license.') }}</p></div><button type="button" class="btn" @click="ask('open_licences')">{{ t('Read') }}</button></div>
         </section>
       </template>
     </main>
