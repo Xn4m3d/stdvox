@@ -454,8 +454,8 @@ onUnmounted(() => clearInterval(polling));
         <div class="pc"><div><b>{{ computerName }}</b><p>{{ best.why }}</p></div>
           <button type="button" class="btn" :disabled="advised && best.models.every((id) => model(id).installed)" @click="apply(best)">{{ advised ? t('Advice followed') : t('Follow this advice') }}</button></div>
         <section class="group"><h2>{{ t('Models in use') }}</h2>
-          <div v-for="[use, title] in [['desk', t('At the desk')], ['game', t('In full screen')]]" :key="use" class="row">
-            <div><b>{{ title }}</b><p v-if="use === 'game' && config.game.compute === 'gpu'">{{ t('The graphics card will be shared with the full-screen app.') }}</p></div>
+          <div v-for="[use, title] in [['desk', t('Most of the time')], ['game', t('When an app is in full screen')]]" :key="use" class="row">
+            <div><b>{{ title }}</b><p v-if="use === 'game' && o.computer.gpu">{{ config.game.compute === 'gpu' ? t('The graphics card will be shared with this app.') : t('The graphics card is left to this app.') }}</p></div>
             <select :value="choice(config[use])" :aria-label="title" @change="choose(use, $event.target.value)"><option v-for="[v, name] in choices" :key="v" :value="v">{{ name }}</option></select>
           </div>
         </section>
