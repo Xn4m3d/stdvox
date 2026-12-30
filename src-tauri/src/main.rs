@@ -36,10 +36,9 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, 
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use win::Foreground;
 
-/// One transparent window; the page draws the glass in it. Room for the rail, the bubble and their shadow.
+/// One transparent window; the page draws the theme in it. Room for the rail, the bubble and their shadow.
 const WINDOW: (f64, f64) = (740.0, 560.0);
-const MARGIN: f64 = 12.0;
-const BUBBLE: f64 = 380.0;
+const BUBBLE: f64 = 384.0;
 const SETTLES: Duration = Duration::from_millis(700);
 
 type Place = Option<(Rect, Side)>;
@@ -54,6 +53,8 @@ struct Sensitive {
     window: Rect,
     side: Side,
     scale: f64,
+    /// Between the list and the texts.
+    gap: f64,
 }
 
 impl Sensitive {
@@ -67,8 +68,8 @@ impl Sensitive {
         let px = |size: f64| (size * self.scale).round() as i32;
         let (w, h) = (px(BUBBLE), px(f64::from(height)));
         let x = match self.side {
-            Side::Left => self.rail.x + self.rail.w + px(MARGIN),
-            Side::Right => self.rail.x - px(MARGIN) - w,
+            Side::Left => self.rail.x + self.rail.w + px(self.gap),
+            Side::Right => self.rail.x - px(self.gap) - w,
         };
         let y = self.rail.y.min(self.window.y + self.window.h - h - px(24.0));
         (self.open && height > 0).then_some(Rect { x, y, w, h })
@@ -136,10 +137,19 @@ fn texts_height(height: u32, texts: State<Texts>) {
     texts.0.store(height.min(WINDOW.1 as u32), Ordering::Relaxed);
 }
 
+/// Room above the rows, and gap between the list and the texts. Must match `THEMES` in `App.vue`.
+fn spacing(material: Material) -> (f64, f64) {
+    match material {
+        Material::Wave => (8.0, 8.0),
+        Material::Pixel => (12.0, 30.0),
+        Material::Soap | Material::Glass => (6.0, 12.0),
+    }
+}
+
 /// Must match `App.vue`. At rest the rail is a thin line against the edge; the mouse or the voice opens it.
-fn rail_size(view: &View) -> (f64, f64) {
+fn rail_size(view: &View, material: Material) -> (f64, f64) {
     if view.open {
-        (290.0, 12.0 + view.rows.len().max(1) as f64 * 54.0)
+        (282.0, 2.0 * spacing(material).0 + view.rows.len().max(1) as f64 * 54.0)
     } else {
         (4.0, 96.0)
     }
@@ -218,10 +228,10 @@ struct Windows {
 }
 
 impl Windows {
-    /// The live picture needs the window to stay out of captures. Two cases must not: a proposal, which someone who
+    /// The live picture needs the window to stay out of captures, and so do the last texts, whatever the theme. Two cases must not: a proposal, which someone who
     /// controls this PC remotely has to see before pressing Enter, and a game, whose anti-cheat may dislike it. The
     /// page then keeps the last picture, or takes one just before it opens.
-    fn let_through(&mut self, view: &View, window: Rect) -> tauri::Result<()> {
+    fn let_through(&mut self, view: &View, material: Material, window: Rect) -> tauri::Result<()> {
         let hide = view.phase != Phase::Rest && view.phase != Phase::Proposal || view.peek;
         let hide = hide && !view.playing;
         let state = self.app.state::<Behind>();
@@ -230,7 +240,8 @@ impl Windows {
             let done = win::hide_from_captures(self.window.hwnd()?.0 as isize, hide);
             self.hidden = if done { hide } else { self.hidden };
         }
-        *behind = (hide && self.hidden || view.playing && view.phase != Phase::Proposal).then_some(window);
+        let safe = hide && self.hidden || view.playing && view.phase != Phase::Proposal;
+        *behind = (material.sees_through() && safe).then_some(window);
         Ok(())
     }
 
@@ -281,11 +292,11 @@ impl Windows {
         }
         let scale = screens.iter().position(|s| *s == screen).map_or(1.0, |i| scales[i]);
         let px = |(w, h): (f64, f64)| ((w * scale).round() as i32, (h * scale).round() as i32);
-        let against_edge = |size: (i32, i32), margin: f64| {
-            let (x, y) = layout(screen, side, size, (margin * scale).round() as i32);
+        let against_edge = |size: (i32, i32)| {
+            let (x, y) = layout(screen, side, size);
             Rect { x, y, w: size.0, h: size.1 }
         };
-        let window = against_edge(px(WINDOW), 0.0);
+        let window = against_edge(px(WINDOW));
         if self.shown.as_ref().map(|(_, s, d, _)| (*s, *d)) != Some((screen, side)) {
             self.window.set_position(PhysicalPosition::new(window.x, window.y))?;
             self.window.set_size(PhysicalSize::new(window.w as u32, window.h as u32))?;
@@ -298,7 +309,7 @@ impl Windows {
         if let Ok(mut latest) = self.app.state::<Latest>().0.lock() {
             *latest = Some(state.clone());
         }
-        self.let_through(view, window)?;
+        self.let_through(view, material, window)?;
         self.app.emit("view", state)?;
         let empty = view.rows.is_empty() && view.recent.is_empty();
         if empty && view.phase == Phase::Rest {
@@ -307,7 +318,7 @@ impl Windows {
             self.window.show()?
         }
         if let Ok(mut zone) = self.zone.lock() {
-            let rail = against_edge(px(rail_size(view)), if view.open { MARGIN } else { 0.0 });
+            let rail = against_edge(px(rail_size(view, material)));
             *zone = (matches!(view.phase, Phase::Rest | Phase::Message) && !empty).then_some(Sensitive {
                 screen,
                 rail,
@@ -315,6 +326,7 @@ impl Windows {
                 window,
                 side,
                 scale,
+                gap: spacing(material).1,
             });
         }
         self.shown = Some(now);
@@ -672,36 +684,37 @@ mod tests {
 
     #[test]
     fn the_clicks_are_taken_where_the_page_draws_the_last_texts() {
-        // Same numbers as measured in the page, for a window at the origin.
+        // Same numbers as in the page, for three sessions and the wave theme.
         let window = Rect { x: 0, y: 0, w: 740, h: 560 };
         let zone = |side, x| Sensitive {
             screen: window,
-            rail: Rect { x, y: 193, w: 290, h: 174 },
+            rail: Rect { x, y: 191, w: 282, h: 178 },
             open: true,
             window,
             side,
             scale: 1.0,
+            gap: 8.0,
         };
-        let right = zone(Side::Right, 438);
+        let right = zone(Side::Right, 458);
         assert_eq!(
             right.texts(228),
             Some(Rect {
-                x: 46,
-                y: 193,
-                w: 380,
+                x: 66,
+                y: 191,
+                w: 384,
                 h: 228
             })
         );
         assert_eq!(
-            zone(Side::Left, 12).texts(438),
+            zone(Side::Left, 0).texts(438),
             Some(Rect {
-                x: 314,
+                x: 290,
                 y: 98,
-                w: 380,
+                w: 384,
                 h: 438
             })
         );
-        assert!(right.holds((60, 300), 0, 228) && !right.holds((60, 300), 0, 0) && !right.holds((60, 500), 0, 228));
+        assert!(right.holds((80, 300), 0, 228) && !right.holds((80, 300), 0, 0) && !right.holds((80, 500), 0, 228));
         assert!(Sensitive { open: false, ..right }.texts(228).is_none());
     }
 }

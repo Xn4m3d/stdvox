@@ -30,7 +30,7 @@ What you send to Claude is then handled by Claude, like anything you type there.
 - **To find your sessions**: the list Claude Code keeps in `~/.claude/sessions`, the titles of your terminals, the list of running programs, and the command lines of `ssh` and `wsl`. It never opens your conversation files.
 - **Before writing to a session**: the visible screen of its terminal, in memory, to find the input box and make sure it is empty.
 - **To write in the right place**: the title of the window you dictate into, and the program it belongs to.
-- **To look like glass**: the picture behind the overlay, which never leaves the app.
+- **To look like glass**, with the two see-through themes: the picture behind the overlay, which never leaves the app.
 
 **Screen sharing** shows the overlay, with your text and the names of your sessions, while a message for Claude waits for your answer, and whenever an app is in full screen.
 

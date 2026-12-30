@@ -1,8 +1,7 @@
 // Liquid glass, drawn with WebGL over a picture of what is behind the window: blur, bent light near the rim,
 // reflections. The two shapes are one distance field, so they part and merge like drops.
 
-const VERTEX = `#version 300 es
-in vec2 at; void main(){ gl_Position = vec4(at, 0., 1.); }`;
+import { box4, openSurface, still } from './surface.js';
 
 const FRAGMENT = `#version 300 es
 precision highp float;
@@ -86,8 +85,6 @@ void main() {
   color = vec4(clamp(mix(c, restColor, rest), 0., 1.) * a, a + shadow * (1. - inside));
 }`;
 
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-
 /** Values that chase their target like a slightly soft spring; a new target takes over in mid-course. */
 class Springs {
   constructor(values) { this.now = [...values]; this.to = [...values]; this.speed = values.map(() => 0); }
@@ -112,25 +109,9 @@ class Springs {
 }
 
 export function createGlass(canvas, onLost) {
-  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
-  if (!gl) return null;
-  canvas.addEventListener('webglcontextlost', onLost, { once: true });
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(gl.getAttribLocation(program, 'at'), 2, gl.FLOAT, false, 0, 0);
-  const u = (name) => gl.getUniformLocation(program, name);
-  const at = { size: u('size'), scale: u('scale'), boxes: u('boxes'), radii: u('radii'), rest: u('rest'), restColor: u('restColor'), ready: u('ready'), time: u('time'), voice: u('voice'), kind: u('kind') };
+  const surface = openSurface(canvas, FRAGMENT, ['size', 'scale', 'boxes', 'radii', 'rest', 'restColor', 'ready', 'time', 'voice', 'kind'], onLost);
+  if (!surface) return null;
+  const { gl, at } = surface;
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -157,14 +138,9 @@ export function createGlass(canvas, onLost) {
     const moving = springs.step(dt);
     if (!still.matches) { clock += dt; voice += (volume - voice) * Math.min(dt * 11, 1); }
     last = time;
-    const scale = devicePixelRatio;
-    const [w, h] = [Math.round(innerWidth * scale), Math.round(innerHeight * scale)];
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h);
+    surface.fit();
     const v = springs.now;
-    gl.uniform2f(at.size, innerWidth, innerHeight);
-    gl.uniform1f(at.scale, scale);
-    gl.uniform4fv(at.boxes, [v[0], v[1], Math.max(v[2], 0), Math.max(v[3], 0), v[5], v[6], Math.max(v[7], 0), Math.max(v[8], 0)]);
+    gl.uniform4fv(at.boxes, [...box4(v), ...box4(v, 5)]);
     gl.uniform1fv(at.radii, [v[4], v[9]]);
     gl.uniform1f(at.rest, Math.min(Math.max(v[10], 0), 1));
     gl.uniform3fv(at.restColor, restColor);
@@ -182,8 +158,9 @@ export function createGlass(canvas, onLost) {
 
   return {
     /** Shapes to move to; the first call places them at once. */
-    shape(rail, bubble, rest, color) {
-      const to = [...rail, ...bubble, rest ? 1 : 0, pictured];
+    shape({ rail, bubble, folded, resting, color }) {
+      // Without a bubble, it waits folded into the rail.
+      const to = [...rail, resting ? 2 : 24, ...(bubble ?? folded), 24, resting ? 1 : 0, pictured];
       restColor = color;
       if (springs) springs.to = to; else springs = new Springs(to);
       request();

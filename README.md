@@ -11,7 +11,7 @@
 
 Hold a key, speak, let go: your words are written where your cursor is,<br>or handed to the right Claude session.
 
-<a href="https://github.com/Xn4m3d/stdvox/releases/latest"><img src="docs/images/download.png" height="56" alt="Download for Windows"></a>
+<a href="https://github.com/Xn4m3d/stdvox/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/download-on-dark.png"><img src="docs/images/download-on-light.png" height="56" alt="Download for Windows"></picture></a>
 
 Free. No account. Your voice never leaves your PC.
 
@@ -20,7 +20,7 @@ Free. No account. Your voice never leaves your PC.
 <br>
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
   <img src="docs/images/hero.webp" width="820" alt="A sentence dictated into an email, then a request dictated to a Claude Code session">
 </picture>
 
@@ -40,7 +40,7 @@ When a film, a game or a presentation fills one screen, stdvox shows up on the o
 
 <div align="center">
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/fullscreen-still.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/fullscreen-still.webp">
   <img src="docs/images/fullscreen.webp" width="820" alt="A film plays in full screen on one screen while a request is dictated and sent on the other">
 </picture>
 </div>
@@ -54,15 +54,37 @@ When a film, a game or a presentation fills one screen, stdvox shows up on the o
 - **It learns your words**: a name it gets wrong is a name you can teach it.
 - **It stays out of sight**, a thin line at the edge of the screen until you need it.
 
+## Pick its look
+
 <div align="center">
 <table>
 <tr>
-<td><img src="docs/images/theme-soap.png" width="400" alt="The overlay with the soap bubble theme"></td>
-<td><img src="docs/images/theme-glass.png" width="400" alt="The overlay with the glass theme"></td>
+<td><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/theme-wave-still.webp">
+  <img src="docs/images/theme-wave.webp" width="400" alt="Chevron wave: sheets of paper that open like a sound wave, and a bubble that points at the chosen session">
+</picture></td>
+<td><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/theme-pixel-still.webp">
+  <img src="docs/images/theme-pixel.webp" width="400" alt="Pixel: a dark retro panel with a thick light frame, drawn in big square pixels">
+</picture></td>
 </tr>
 <tr>
-<td align="center">Soap bubble</td>
-<td align="center">Glass</td>
+<td align="center"><b>Chevron wave</b></td>
+<td align="center"><b>Pixel</b></td>
+</tr>
+<tr>
+<td><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/theme-soap-still.webp">
+  <img src="docs/images/theme-soap.webp" width="400" alt="Soap bubble: a see-through panel with coloured reflections on its edges">
+</picture></td>
+<td><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/theme-glass-still.webp">
+  <img src="docs/images/theme-glass.webp" width="400" alt="Glass: a clear, tinted panel that lets the picture behind show through">
+</picture></td>
+</tr>
+<tr>
+<td align="center"><b>Soap bubble</b></td>
+<td align="center"><b>Glass</b></td>
 </tr>
 </table>
 </div>

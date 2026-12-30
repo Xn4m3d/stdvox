@@ -4,6 +4,8 @@ import { h, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { inFrench, t } from './lang.js';
 
 const PAGES = { dictation: 'Dictation', microphone: 'Microphone', models: 'Models', claude: 'Claude', look: 'Appearance', app: 'App' };
+const THEMES = [['wave', 'Chevron wave'], ['pixel', 'Pixel'], ['soap', 'Soap bubble'], ['glass', 'Glass']];
+const pictures = import.meta.glob('./themes/*.webp', { eager: true, query: '?url', import: 'default' });
 const o = ref(null);
 const page = ref('dictation');
 const step = ref(-1); // of the first start, -1 once it is over
@@ -493,7 +495,7 @@ onUnmounted(() => clearInterval(polling));
 
       <template v-else-if="page === 'look'">
         <section class="group"><h2>{{ t('Theme of the dictation') }}</h2>
-          <div class="themes"><button v-for="[v, name] in [['soap', 'Soap bubble'], ['glass', 'Glass']]" :key="v" type="button" class="theme" :class="v" :aria-pressed="config.material === v" @click="set({ material: v })"><span class="shot"><i>{{ t('Run the tests again') }}</i></span><span>{{ t(name) }}</span></button></div>
+          <div class="themes"><button v-for="[v, name] in THEMES" :key="v" type="button" class="theme" :aria-pressed="config.material === v" @click="set({ material: v })"><img :src="pictures[`./themes/${v}-${inFrench ? 'fr' : 'en'}.webp`]" width="560" height="280" alt=""><span>{{ t(name) }}</span></button></div>
         </section>
         <section v-if="o.screens.length > 1" class="group"><h2>{{ t('Place') }}</h2>
           <div class="row"><div><b>{{ t('Screen') }}</b><p>{{ config.screen ? t('Always there, unless an app fills this screen.') : t('On the main screen, next to the other one. If an app fills it, on the other screen.') }}</p></div>

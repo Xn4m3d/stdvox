@@ -39,10 +39,10 @@ pub fn place(screens: &[Rect], home: usize, taken: &[bool]) -> Option<(Rect, Sid
 }
 
 /// Position of something against that edge, vertically centred.
-pub fn layout(screen: Rect, side: Side, size: (i32, i32), margin: i32) -> (i32, i32) {
+pub fn layout(screen: Rect, side: Side, size: (i32, i32)) -> (i32, i32) {
     let x = match side {
-        Side::Left => screen.x + margin,
-        Side::Right => screen.x + screen.w - margin - size.0,
+        Side::Left => screen.x,
+        Side::Right => screen.x + screen.w - size.0,
     };
     (x, screen.y + (screen.h - size.1) / 2)
 }
@@ -104,8 +104,8 @@ mod tests {
 
     #[test]
     fn it_touches_its_edge_and_stays_inside_the_screen() {
-        assert_eq!(layout(MAIN, Side::Right, (740, 560), 0), (1820, 440));
-        assert_eq!(layout(RIGHT, Side::Left, (740, 560), 0), (2560, 440));
-        assert_eq!(layout(LEFT, Side::Right, (290, 282), 12), (-302, 599));
+        assert_eq!(layout(MAIN, Side::Right, (740, 560)), (1820, 440));
+        assert_eq!(layout(RIGHT, Side::Left, (740, 560)), (2560, 440));
+        assert_eq!(layout(LEFT, Side::Right, (282, 282)), (-282, 599));
     }
 }

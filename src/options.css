@@ -1,8 +1,9 @@
 /* The settings window. Information is flat; only what can be touched has relief. */
 :root{color-scheme:light dark;
-  --win:light-dark(#f7f8fa,#171b21);--side:light-dark(#eceff3,#12161b);--line:light-dark(#d5dae1,#2a313a);
-  --tx:light-dark(#171c22,#eef1f4);--tx2:light-dark(#4d5763,#aab4bf);--touch:light-dark(#fff,#262d36);--edge:light-dark(#c3cad3,#3a4450);--well:light-dark(#fff,#0f1317);
-  --ac:light-dark(#0b6a7c,#83dbe8);--on:light-dark(#fff,#08191d);--soft:light-dark(#d8edf1,#17333a);--warn:light-dark(#8a4b00,#ffc76f);--ok:light-dark(#1f6b38,#9bd9a8);
+  /* Ink and paper, like the logo. Its green is kept for the voice: the cursor, and the level of the microphone. */
+  --win:light-dark(#f5f4f0,#0b1935);--side:light-dark(#ebe9e2,#071329);--line:light-dark(#d8d5cb,#22355c);
+  --tx:light-dark(#071329,#f5f4f0);--tx2:light-dark(#465270,#b4bfd3);--touch:light-dark(#fff,#15284f);--edge:light-dark(#bfbcb1,#3d527f);--well:light-dark(#fff,#050e20);
+  --ac:light-dark(#071329,#f5f4f0);--on:light-dark(#f5f4f0,#071329);--soft:light-dark(#dfe2ea,#1a2f59);--voice:light-dark(#00875a,#3afaa4);--warn:light-dark(#8a4b00,#ffd08a);--ok:light-dark(#00694a,#8fe3bd);
   font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box;margin:0}
 html,body,#app{height:100%}
@@ -68,9 +69,7 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .themes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}
 .theme{padding:0 0 10px;border:0;border-radius:12px;background:var(--touch);box-shadow:0 0 0 1px var(--edge),0 1px 2px #0003;overflow:hidden;text-align:left}
 .theme[aria-pressed=true]{box-shadow:0 0 0 2px var(--ac)}
-.theme .shot{padding:0;display:grid;place-items:center;height:118px;margin-bottom:10px;background:linear-gradient(120deg,#1d4e89,#e07a5f 55%,#f2cc8f)}
-.theme .shot i{width:70%;height:54px;border-radius:16px;background:#1b1a22c9;box-shadow:0 0 0 1px #ffffff66 inset;display:grid;place-items:center;color:#fff;font-style:normal;font-size:14px}
-.theme.soap .shot i{box-shadow:0 0 0 1.5px #f3a9ff inset,0 0 12px #8dffd1 inset}
+.theme img{display:block;width:100%;height:auto;aspect-ratio:2;margin-bottom:10px}
 .theme span{padding:0 14px}
 
 .step{min-height:100%;max-width:680px;margin:auto;padding:34px 34px 26px;display:flex;flex-direction:column;gap:16px}

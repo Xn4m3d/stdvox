@@ -32,11 +32,20 @@ pub struct Remote {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Material {
-    Glass,
     /// Also what a config that names a theme dropped since then falls back to.
     #[default]
     #[serde(alias = "dark", alias = "entropy")]
+    Wave,
+    Pixel,
     Soap,
+    Glass,
+}
+
+impl Material {
+    /// It bends the picture of what is behind it; the others are opaque and need none.
+    pub fn sees_through(self) -> bool {
+        matches!(self, Material::Soap | Material::Glass)
+    }
 }
 
 /// How the shortcut is used.
@@ -366,7 +375,7 @@ mod tests {
         let text = merge(br#"{"language":"en","mine":1}"#, &glass).unwrap();
         let config = parse(text.as_bytes()).unwrap();
         assert!(config.material == Material::Glass && config.language == "en" && text.contains("mine"));
-        assert!(parse(br#"{"material":"entropy"}"#).unwrap().material == Material::Soap);
+        assert!(parse(br#"{"material":"entropy"}"#).unwrap().material == Material::Wave);
         assert!(merge(b"{broken", &glass).is_err());
         let changed = config.with(&changes(r#"{"press":"toggle"}"#)).unwrap();
         assert!(changed.press == Press::Toggle && changed.material == Material::Glass);
