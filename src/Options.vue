@@ -6,6 +6,19 @@ import { inFrench, t } from './lang.js';
 const PAGES = { dictation: 'Dictation', microphone: 'Microphone', models: 'Models', claude: 'Claude', look: 'Appearance', app: 'App' };
 const THEMES = [['wave', 'Chevron wave'], ['pixel', 'Pixel'], ['soap', 'Soap bubble'], ['glass', 'Glass']];
 const pictures = import.meta.glob('./themes/*.webp', { eager: true, query: '?url', import: 'default' });
+// The theme that plays in its card, since the last click on it.
+const played = ref(null);
+const plays = ref(0);
+function tryTheme(material, card) {
+  played.value = { material, scale: card.clientWidth / 740, seen: false };
+  plays.value++;
+  set({ material });
+}
+function playEnds(event) {
+  if (event.origin === location.origin && event.data === 'demo ends') played.value = null;
+}
+onMounted(() => { addEventListener('message', playEnds); });
+onUnmounted(() => { removeEventListener('message', playEnds); });
 const o = ref(null);
 const page = ref('dictation');
 const step = ref(-1); // of the first start, -1 once it is over
@@ -495,7 +508,8 @@ onUnmounted(() => clearInterval(polling));
 
       <template v-else-if="page === 'look'">
         <section class="group"><h2>{{ t('Theme of the dictation') }}</h2>
-          <div class="themes"><button v-for="[v, name] in THEMES" :key="v" type="button" class="theme" :aria-pressed="config.material === v" @click="set({ material: v })"><img :src="pictures[`./themes/${v}-${inFrench ? 'fr' : 'en'}.webp`]" width="560" height="280" alt=""><span>{{ t(name) }}</span></button></div>
+          <div class="themes"><div v-for="[v, name] in THEMES" :key="v" class="card"><button type="button" class="theme" :aria-pressed="config.material === v" @click="tryTheme(v, $event.currentTarget)"><img :src="pictures[`./themes/${v}-${inFrench ? 'fr' : 'en'}.webp`]" width="560" height="280" alt=""><span>{{ t(name) }}</span></button>
+            <Transition name="play"><div v-if="played?.material === v" :key="plays" class="play" :class="{ seen: played.seen }" aria-hidden="true"><iframe :src="`/demo.html?theme=${v}&lang=${inFrench ? 'fr' : 'en'}`" :style="{ scale: played.scale }" width="740" height="370" tabindex="-1" @load="played.seen = true"></iframe></div></Transition></div></div>
         </section>
         <section v-if="o.screens.length > 1" class="group"><h2>{{ t('Place') }}</h2>
           <div class="row"><div><b>{{ t('Screen') }}</b><p>{{ config.screen ? t('Always there, unless an app fills this screen.') : t('On the main screen, next to the other one. If an app fills it, on the other screen.') }}</p></div>

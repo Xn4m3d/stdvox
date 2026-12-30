@@ -7,7 +7,8 @@ import { createPixel } from './pixel.js';
 import { still } from './surface.js';
 import { createWave } from './wave.js';
 
-const props = defineProps({ view: { type: Object, required: true } });
+// `ask` is the app; the preview of the settings answers in its place.
+const props = defineProps({ view: { type: Object, required: true }, ask: { type: Function, default: invoke } });
 
 // Sizes must match rail_size() and spacing() in main.rs; multiples of 6, the pixels of the pixel theme.
 const ROW = 54;
@@ -127,11 +128,11 @@ function scene() {
   };
 }
 
-const show = (sid) => invoke('show_session', { sid });
-const copy = (index) => invoke('copy_text', { index });
+const show = (sid) => props.ask('show_session', { sid });
+const copy = (index) => props.ask('copy_text', { index });
 
 async function takePicture() {
-  try { glass?.picture(await invoke('behind')); return true; } catch { return false; }
+  try { glass?.picture(await props.ask('behind')); return true; } catch { return false; }
 }
 
 // A picture at a time, so a slow PC simply gets fewer of them. In a game, the one taken before opening is enough.
@@ -165,7 +166,7 @@ async function hear() {
   if (polling) return;
   polling = true;
   while (props.view.phase === 'listening' || (props.view.phase === 'proposal' && props.view.voice)) {
-    try { const level = await invoke('voice'); glass?.voice(level); moveBars(level); } catch { break; }
+    try { const level = await props.ask('voice'); glass?.voice(level); moveBars(level); } catch { break; }
     await new Promise((done) => { setTimeout(done, props.view.material === 'pixel' ? 83 : 33); });
   }
   glass?.voice(0);
@@ -175,7 +176,7 @@ async function hear() {
 let drawn = null;
 let told = 0;
 function tellHeight(height) {
-  if (height !== told) invoke('texts_height', { height: told = height });
+  if (height !== told) props.ask('texts_height', { height: told = height });
 }
 
 async function update() {

@@ -71,6 +71,11 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .theme[aria-pressed=true]{box-shadow:0 0 0 2px var(--ac)}
 .theme img{display:block;width:100%;height:auto;aspect-ratio:2;margin-bottom:10px}
 .theme span{padding:0 14px}
+.card{position:relative;display:grid}
+.play{position:absolute;inset:0 0 auto;aspect-ratio:2;border-radius:12px 12px 0 0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .2s}
+.play.seen{opacity:1}
+.play.play-leave-active{opacity:0;transition-duration:.35s}
+.play iframe{display:block;border:0;transform-origin:0 0}
 
 .step{min-height:100%;max-width:680px;margin:auto;padding:34px 34px 26px;display:flex;flex-direction:column;gap:16px}
 .step .lead{margin:0}
