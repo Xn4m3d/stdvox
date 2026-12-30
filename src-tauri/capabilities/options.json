@@ -17,6 +17,10 @@
     "allow-try-microphone",
     "allow-hosts",
     "allow-open-folder",
-    "allow-open-licences"
+    "allow-open-licences",
+    "allow-wanted-page",
+    "allow-updates",
+    "allow-check-updates",
+    "allow-install-update"
   ]
 }

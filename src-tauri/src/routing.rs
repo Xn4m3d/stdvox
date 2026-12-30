@@ -78,7 +78,11 @@ fn sounds_like(a: &str, b: &str) -> bool {
 fn best_match(heard: &[&str], sessions: &[Session]) -> Option<(usize, usize)> {
     let names: Vec<Vec<String>> = sessions
         .iter()
-        .map(|s| content(&words(&s.name)).into_iter().map(str::to_owned).collect())
+        // "The app" is said about many others: the one of Claude has to be named in full.
+        .map(|s| {
+            let name = if crate::desktop::is_app(s) { Vec::new() } else { words(&s.name) };
+            content(&name).into_iter().map(str::to_owned).collect()
+        })
         .collect();
     // "prof martin" must match "profmartin".
     let pairs: Vec<String> = heard.windows(2).map(|p| p.concat()).collect();
@@ -107,6 +111,15 @@ pub fn named(text: &str, sessions: &[Session]) -> Option<usize> {
         ["pour" | "session" | "a" | "vers" | "for" | "tell" | "ask", ..] => 1,
         _ => return None,
     };
+    let app = |pair: &[String]| {
+        matches!(
+            (pair[0].as_str(), pair[1].as_str()),
+            ("appli" | "application" | "app", "claude") | ("claude", "app" | "desktop")
+        )
+    };
+    if all[start..all.len().min(start + 4)].windows(2).any(app) {
+        return sessions.iter().position(crate::desktop::is_app);
+    }
     let short_clause = all.len() - start <= 6 && clause.len() < text.trim_end_matches(['.', '!', '?']).len();
     let zone = content(&all[start..all.len().min(start + if short_clause { 6 } else { 4 })]);
     let (index, found) = best_match(&zone, sessions)?;
@@ -246,6 +259,21 @@ mod tests {
         assert_eq!(named("Pour la refonte du blog : change le titre.", &s), Some(0));
         assert_eq!(named("Pour les voyagés, change le titre.", &s), Some(4), "one misheard letter");
         assert_eq!(named("Pour les visages, change le titre.", &s), None, "another word");
+    }
+
+    #[test]
+    fn the_claude_app_is_named_in_full() {
+        let session = |name: &str| Session {
+            name: name.into(),
+            sid: "x".into(),
+            ..crate::desktop::row()
+        };
+        let all = [session("mobile app"), session("blog"), crate::desktop::row()];
+        assert_eq!(named("Pour l'appli Claude, résume ce texte.", &all), Some(2));
+        assert_eq!(named("Tell the Claude app: hello.", &all), Some(2));
+        assert_eq!(named("Pour l'appli, change la couleur.", &all[1..]), None);
+        assert_eq!(named("Pour le blog, parle de l'appli Claude.", &all), Some(1));
+        assert_eq!(named("Pour l'appli Claude, bonjour.", &all[..2]), None, "not installed");
     }
 
     #[test]

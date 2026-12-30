@@ -11,7 +11,7 @@ const MARGIN = 12;
 const ROW = 54;
 const RAIL = 290;
 const BUBBLE = 380;
-const LABEL = { idle: 'free', busy: 'working', waiting: 'waiting for your answer' };
+const LABEL = { idle: 'free', busy: 'working', waiting: 'waiting for your answer', app: 'new conversation' };
 const label = (state) => t(LABEL[state]);
 
 const canvas = ref(null);

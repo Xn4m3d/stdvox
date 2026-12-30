@@ -62,10 +62,21 @@ pub struct Replacement {
 #[serde(rename_all = "lowercase")]
 pub enum Doubled {
     /// Each has its own shortcut.
-    #[default]
     No,
+    #[default]
     Claude,
     Field,
+}
+
+/// What a message for the Claude desktop app opens there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Desktop {
+    #[default]
+    Chat,
+    Code,
+    /// It is not in the list.
+    Off,
 }
 
 /// What happens to the sound of this PC while the user speaks.
@@ -116,6 +127,9 @@ pub struct Config {
     pub desk: Profile,
     pub game: Profile,
     pub remotes: Vec<Remote>,
+    pub desktop: Desktop,
+    /// A new version is looked for every day.
+    pub updates: bool,
     pub material: Material,
     /// Id of the chosen microphone; empty to let the app pick a real one.
     pub microphone: String,
@@ -157,6 +171,8 @@ impl Default for Config {
                 threads: 0,
             },
             remotes: Vec::new(),
+            desktop: Desktop::default(),
+            updates: true,
             material: Material::default(),
             microphone: String::new(),
             keep_microphone: Keep::default(),

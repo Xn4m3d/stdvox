@@ -32,6 +32,8 @@ nav small{margin-top:auto;padding:10px 12px;color:var(--tx2);font-size:13px}
 .row:has(+.own){border-bottom:0}
 .row p{color:var(--tx2);font-size:13.5px;max-width:58ch}
 .row b{font-weight:500}
+.row .notes{white-space:pre-line;max-height:9em;overflow-y:auto}
+.row p.warn{color:var(--warn)}
 
 .btn,select,.key{min-height:40px;padding:0 15px;border:0;border-radius:8px;background:var(--touch);box-shadow:0 0 0 1px var(--edge),0 1px 2px #0003}
 .btn:hover,select:hover,.key:hover{box-shadow:0 0 0 1px var(--tx2),0 2px 5px #0003}

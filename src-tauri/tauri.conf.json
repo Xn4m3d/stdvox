@@ -15,6 +15,14 @@
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRBODRCNjE1NTY0QkY2REYKUldUZjlrdFdGYmFFU2c0dW4zZ3hrcXRvY1ltRXU0NFhyRFgxSk5zRW14VXRDbjlHVjVUQmFyRFMK",
+      "endpoints": ["https://github.com/Xn4m3d/saywhere/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

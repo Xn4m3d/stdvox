@@ -19,6 +19,7 @@ button.line:active{background:#ffffff38;transform:scale(.98)}
 button.line:focus-visible{box-shadow:0 0 0 2px var(--ac) inset}
 .mark{width:12px;height:12px;flex:none}
 .mark.idle{border:2px solid var(--tx2);border-radius:50%}
+.mark.app{border:2px solid var(--tx2);border-radius:4px}
 .mark.busy{border-radius:50%;background:var(--tx2)}
 .mark.waiting{background:var(--wait);clip-path:polygon(50% 4%,100% 96%,0 96%)}
 .text{display:grid;min-width:0;flex:1}

@@ -34,6 +34,12 @@ pub enum Outcome {
     /// The box already holds a draft; nothing was written.
     Draft,
     Gone,
+    /// It runs as administrator, where Windows lets nothing write.
+    Above,
+    /// In the input box of the Claude app, for the user to send.
+    Opened,
+    /// Same, but the text is too long for that: it is copied, for the user to paste.
+    Pasted,
     Failed,
     /// Cut off after the writing started.
     Unknown,
@@ -47,6 +53,9 @@ struct Order {
 }
 
 pub fn send(session: &Session, text: &str) -> Outcome {
+    if session.target.is_none() && crate::win::is_above(session.pid) {
+        return Outcome::Above;
+    }
     let answer = match &session.target {
         None => send_local(session, text),
         Some(target) => send_remote(target, session, text),
@@ -169,7 +178,9 @@ fn ssh(target: &str, vars: &str) -> Option<String> {
         .join("OpenSSH")
         .join("ssh.exe");
     let mut command = Command::new(path);
-    command.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "--", target, "python3 -I -"]);
+    // It connects often and by itself: nothing of this PC is lent to the other one, whatever the user's own settings say.
+    command.args(["-T", "-a", "-x", "-o", "ClearAllForwardings=yes", "-o", "PermitLocalCommand=no"]);
+    command.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "--", target, "python3 -I -"]);
     run(command, &format!("{vars}{REMOTE_SCRIPT}"), Duration::from_secs(20))
 }
 

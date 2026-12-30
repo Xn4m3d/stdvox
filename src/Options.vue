@@ -162,7 +162,7 @@ const best = computed(() => o.value.plans[0]);
 const advised = computed(() => choice(config.value.desk) === choice(best.value.desk) && choice(config.value.game) === choice(best.value.game));
 const used = (m) => [config.value.desk, config.value.game].some((p) => p.model === m.path);
 const time = (m) => (o.value.computer.gpu ? m.gpu ?? m.cpu : m.cpu);
-const computerName = computed(() => [o.value.computer.cpu, o.value.computer.gpu?.name ?? t('no dedicated graphics card')]
+const computerName = computed(() => [o.value.computer.cpu, o.value.computer.gpu?.name ?? t('no usable graphics card')]
   .map((name) => name.replace(/\((R|TM)\)|^(AMD|Intel|NVIDIA GeForce|NVIDIA)\s|\s(\d+-Core Processor|CPU @.*|with Radeon.*)$/g, '').trim()).join(' · '));
 
 let polling = null;
@@ -223,6 +223,28 @@ async function removeHost(name) {
 }
 const count = (n) => (n === undefined ? t('searching…') : n === null ? t('no answer') : n > 1 ? t('{0} sessions', n) : n ? t('1 session') : t('no session'));
 
+// ---- updates
+const update = ref({ state: 'unknown' });
+const updateTitle = computed(() => ({
+  available: t('Version {0} is ready to install', update.value.version),
+  checking: t('Looking…'),
+  downloading: t('Download: {0} %', update.value.percent),
+  latest: t('You have the last version'),
+}[update.value.state] ?? t('New versions')));
+const readUpdate = async () => { update.value = await invoke('updates').catch(() => update.value); };
+async function lookForUpdate() {
+  update.value = { state: 'checking' };
+  update.value = (await ask('check_updates'))?.value ?? { state: 'unknown' };
+}
+async function install() {
+  update.value = { state: 'downloading', percent: 0 };
+  const watching = setInterval(readUpdate, 400);
+  // When it works, the app closes before it can answer.
+  const answer = await ask('install_update');
+  clearInterval(watching);
+  if (answer) update.value = answer.value;
+}
+
 // ---- app
 const resetting = ref(false);
 async function reset() {
@@ -244,6 +266,7 @@ function go(id) {
   heard.value = '';
   removing.value = '';
   if (id === 'claude') findHosts();
+  if (id === 'app') readUpdate();
 }
 
 // ---- first start
@@ -276,10 +299,16 @@ async function next() {
   if (step.value > 3) { step.value = -1; page.value = 'dictation'; } else if (step.value === 3) { await nextTick(); field.value?.focus(); }
 }
 
-const focus = () => { if (!waiting.value && o.value) refresh(); };
+const focus = async () => {
+  if (waiting.value || !o.value) return;
+  await refresh();
+  const wanted = await invoke('wanted_page').catch(() => null);
+  if (wanted && step.value < 0) go(wanted);
+};
 onMounted(async () => {
   await refresh();
   if (o.value?.first) step.value = 0;
+  else await focus();
   downloads.value = await invoke('downloads').catch(() => ({}));
   if (Object.keys(downloads.value).length) follow();
   addEventListener('keydown', keydown);
@@ -314,11 +343,11 @@ onUnmounted(() => clearInterval(polling));
       <p aria-live="polite">{{ heard }}</p>
     </template>
     <template v-else-if="step === 2">
-      <h1>{{ t('Your two shortcuts') }}</h1>
-      <p class="lead">{{ t('Hold a shortcut while you speak. Click it to change it.') }}</p>
+      <h1>{{ t('One shortcut') }}</h1>
+      <p class="lead">{{ t('Hold it while you speak. For Claude, tap it once first, then hold.') }}</p>
       <div>
+        <div class="row"><div><b>{{ t('Dictate into the active field') }}</b><p>{{ t('Click the shortcut to change it.') }}</p></div><Key name="field_shortcut" /></div>
         <div class="row"><b>{{ t('Dictate to Claude') }}</b><Key name="claude_shortcut" /></div>
-        <div class="row"><b>{{ t('Dictate into the active field') }}</b><Key name="field_shortcut" /></div>
         <div class="row"><b>{{ t('Start with Windows') }}</b><button type="button" class="switch" role="switch" :aria-checked="startup" :aria-label="t('Start with Windows')" @click="startup = !startup"></button></div>
       </div>
     </template>
@@ -456,6 +485,10 @@ onUnmounted(() => clearInterval(polling));
           <div v-else class="row"><div><b>{{ t('Another computer') }}</b><p>{{ t('It needs tmux, Python 3 and SSH access with a key, already opened once in a terminal.') }}</p></div>
             <button type="button" class="btn" @click="adding = { name: '', target: '' }">{{ t('Add') }}</button></div>
         </section>
+        <section v-if="o.claude_app" class="group"><h2>{{ t('Claude app') }}</h2>
+          <div class="row"><div><b>{{ t('A message for the app opens') }}</b><p>{{ t('Your text waits in its input box: you read it and send it there.') }}</p></div>
+            <select :value="config.desktop" :aria-label="t('A message for the app opens')" @change="set({ desktop: $event.target.value })"><option v-for="[v, name] in [['chat', 'A new conversation'], ['code', 'A new Claude Code session'], ['off', 'Nothing: leave it out of the list']]" :key="v" :value="v">{{ t(name) }}</option></select></div>
+        </section>
       </template>
 
       <template v-else-if="page === 'look'">
@@ -473,15 +506,22 @@ onUnmounted(() => clearInterval(polling));
           <div class="row"><div><b>{{ t('Start with Windows') }}</b><p>{{ t('Saywhere waits in the notification area.') }}</p></div>
             <button type="button" class="switch" role="switch" :aria-checked="o.startup" :aria-label="t('Start with Windows')" @click="setStartup(!o.startup)"></button></div>
         </section>
+        <section class="group"><h2>{{ t('Updates') }}</h2>
+          <div class="row"><div><b>{{ updateTitle }}</b><p v-if="update.state === 'available' && update.notes" class="notes">{{ update.notes }}</p><p v-else-if="update.state === 'failed'" class="warn" role="alert">{{ update.error }}</p><p v-else>{{ t('Version {0} is installed.', o.version) }}</p></div>
+            <button v-if="update.state === 'available'" type="button" class="btn main" @click="install">{{ t('Install and restart') }}</button>
+            <button v-else type="button" class="btn" :disabled="['checking', 'downloading'].includes(update.state)" @click="lookForUpdate">{{ t('Look now') }}</button></div>
+          <div class="row"><div><b>{{ t('Look for a new version every day') }}</b><p>{{ t('Asks GitHub for the last version number. Nothing is installed without your click.') }}</p></div>
+            <button type="button" class="switch" role="switch" :aria-checked="config.updates" :aria-label="t('Look for a new version every day')" @click="set({ updates: !config.updates })"></button></div>
+        </section>
         <section class="group"><h2>{{ t('Your data') }}</h2>
           <div class="row"><div><b>{{ t('Models and log') }}</b><p>{{ t('{0} of models. The log keeps durations and errors, never your words.', size(o.models.filter((m) => m.installed).reduce((n, m) => n + m.size, 0))) }}</p></div>
             <button type="button" class="btn" @click="ask('open_folder')">{{ t('Open the folder') }}</button></div>
-          <div class="row"><div><b>{{ t('Original settings') }}</b><p>{{ t('Keeps the models, the languages and the computers you added.') }}</p></div>
+          <div class="row"><div><b>{{ t('Original settings') }}</b><p>{{ t('Keeps the models, the languages, your own words and the computers you added.') }}</p></div>
             <div v-if="resetting" class="confirm"><button type="button" class="btn" @click="reset">{{ t('Restore') }}</button><button type="button" class="btn quiet" @click="resetting = false">{{ t('Cancel') }}</button></div>
             <button v-else type="button" class="btn" @click="resetting = true">{{ t('Restore') }}</button></div>
         </section>
         <section class="group"><h2>{{ t('About') }}</h2>
-          <div class="row"><div><b>Version {{ o.version }}</b><p>{{ t('Saywhere only goes online to download a model, when you ask for it.') }}</p></div></div>
+          <div class="row"><div><b>Saywhere {{ o.version }}</b><p>{{ t('Saywhere only goes online for the models you ask for, new versions, and the computers you added.') }}</p></div></div>
           <div class="row"><div><b>{{ t('Licenses') }}</b><p>{{ t('Saywhere is free software, under the MIT license.') }}</p></div><button type="button" class="btn" @click="ask('open_licences')">{{ t('Read') }}</button></div>
         </section>
       </template>

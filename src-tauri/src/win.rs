@@ -1,9 +1,11 @@
 //! The few Windows calls the app needs. Nothing here hooks the keyboard or touches another program's memory.
 
 use crate::placement::Rect;
+use std::collections::HashMap;
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GENERIC_READ, GENERIC_WRITE, GlobalFree, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT, UNICODE_STRING,
+    CloseHandle, ERROR_ACCESS_DENIED, FILETIME, GENERIC_READ, GENERIC_WRITE, GetLastError, GlobalFree, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM,
+    POINT, RECT, UNICODE_STRING,
 };
 use windows_sys::Win32::Globalization::{GetUserDefaultLocaleName, GetUserDefaultUILanguage};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -11,29 +13,37 @@ use windows_sys::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, COLORONCOLOR, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC,
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
 };
+use windows_sys::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel,
+};
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW, OPEN_EXISTING};
+use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows_sys::Win32::System::Console::{
     AttachConsole, CONSOLE_SCREEN_BUFFER_INFO, COORD, FreeConsole, GetConsoleScreenBufferInfo, GetConsoleTitleW, GetConsoleWindow, INPUT_RECORD,
     INPUT_RECORD_0, KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, SetStdHandle, WriteConsoleInputW,
 };
-use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK,
     MapVirtualKeyW, SendInput, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MENU, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7,
     VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
+use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ES_READONLY, EnumWindows, GA_ROOTOWNER, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow,
     GetGUIThreadInfo, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MB_ICONERROR, MB_OK,
-    MessageBoxW, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow, SwitchToThisWindow,
-    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    MessageBoxW, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOWNORMAL, SendMessageTimeoutW, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow,
+    SwitchToThisWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 /// What the user is looking at.
@@ -50,12 +60,38 @@ pub fn foreground() -> Option<Foreground> {
     if window.is_null() {
         return None;
     }
-    let class = class_name(window);
     Some(Foreground {
         window: window as isize,
         fullscreen: program_frame(window).is_some_and(|frame| Some(frame) == screen_of(window)),
-        terminal: class == "CASCADIA_HOSTING_WINDOW_CLASS" || class == "ConsoleWindowClass",
+        terminal: is_terminal(window as isize),
     })
+}
+
+/// One that says which of its tabs is in front. The others are known by what runs inside.
+pub fn is_terminal(window: isize) -> bool {
+    ["CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"].contains(&class_of(window).as_str())
+}
+
+/// Another terminal: a line break is Enter there too.
+pub fn is_other_terminal(window: isize) -> bool {
+    const PROGRAMS: [&str; 12] = [
+        "mintty.exe",
+        "wezterm-gui.exe",
+        "alacritty.exe",
+        "putty.exe",
+        "kitty.exe",
+        "ConEmu.exe",
+        "ConEmu64.exe",
+        "MobaXterm.exe",
+        "Tabby.exe",
+        "Hyper.exe",
+        "warp.exe",
+        "rio.exe",
+    ];
+    let owner = process_of(window);
+    all_processes()
+        .iter()
+        .any(|(pid, _, name)| *pid == owner && PROGRAMS.iter().any(|p| p.eq_ignore_ascii_case(name)))
 }
 
 /// Title of a window. For a terminal, the one of its active tab.
@@ -90,6 +126,10 @@ fn covered(screen: Rect, frames: &[Rect]) -> bool {
         i64::from(w.max(0)) * i64::from(h.max(0))
     };
     frames.iter().find(|f| area(f) * 10 >= area(&screen) * 8).is_some_and(|f| *f == screen)
+}
+
+pub fn class_of(window: isize) -> String {
+    class_name(window as HWND)
 }
 
 fn class_name(window: HWND) -> String {
@@ -338,6 +378,56 @@ pub fn bring_to_front(window: isize) -> bool {
 }
 
 pub fn processes(name: &str) -> Vec<u32> {
+    let named = |(pid, _, program): (u32, u32, String)| program.eq_ignore_ascii_case(name).then_some(pid);
+    all_processes().into_iter().filter_map(named).collect()
+}
+
+/// The process that started each one, 0 for the Explorer, which starts everything and holds nothing.
+pub fn parents() -> HashMap<u32, u32> {
+    let all = all_processes();
+    let explorers: Vec<u32> = all.iter().filter(|p| p.2.eq_ignore_ascii_case("explorer.exe")).map(|p| p.0).collect();
+    all.into_iter().map(|p| (p.0, if explorers.contains(&p.1) { 0 } else { p.1 })).collect()
+}
+
+/// Whether this process was started by that one, directly or not. `None` when one of those between them has ended, as
+/// happens in Git Bash: nothing links them any more.
+pub fn runs_inside(pid: u32, owner: u32, parents: &HashMap<u32, u32>) -> Option<bool> {
+    let mut at = pid;
+    for _ in 0..32 {
+        let parent = *parents.get(&at)?;
+        if parent == 0 || parent == at {
+            return Some(false);
+        }
+        // Windows gives the numbers of ended processes to new ones: a parent is always older than its child.
+        if !parents.contains_key(&parent) || started(parent) > started(at) {
+            return None;
+        }
+        if parent == owner {
+            return Some(true);
+        }
+        at = parent;
+    }
+    Some(false)
+}
+
+/// When a process started, 0 when Windows does not say.
+fn started(pid: u32) -> u64 {
+    // SAFETY: the handle is closed, and the four times are filled or left at zero.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return 0;
+        }
+        let mut times: [FILETIME; 4] = std::mem::zeroed();
+        let [from, to, kernel, user] = &mut times;
+        GetProcessTimes(process, from, to, kernel, user);
+        CloseHandle(process);
+        u64::from(times[0].dwHighDateTime) << 32 | u64::from(times[0].dwLowDateTime)
+    }
+}
+
+/// Its number, the one of the process that started it, and its name.
+fn all_processes() -> Vec<(u32, u32, String)> {
     let mut found = Vec::new();
     // SAFETY: the structure carries its size, and the handle is closed.
     unsafe {
@@ -350,9 +440,8 @@ pub fn processes(name: &str) -> Vec<u32> {
         let mut more = Process32FirstW(snapshot, &mut entry);
         while more != 0 {
             let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
-            if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(name) {
-                found.push(entry.th32ProcessID);
-            }
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            found.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
             more = Process32NextW(snapshot, &mut entry);
         }
         CloseHandle(snapshot);
@@ -459,6 +548,95 @@ pub fn language() -> String {
 }
 
 /// Whether a library of Windows or of a driver is there.
+/// The process a window belongs to; 0 when it is gone.
+pub fn process_of(window: isize) -> u32 {
+    let mut pid = 0;
+    // SAFETY: a stale window gives 0.
+    unsafe { GetWindowThreadProcessId(window as HWND, &mut pid) };
+    pid
+}
+
+/// Whether Windows protects this process from this app: it runs as administrator, and this app does not.
+pub fn is_above(pid: u32) -> bool {
+    // SAFETY: the handles are closed, and the buffer is as large as it says and aligned for what it holds.
+    unsafe {
+        let level = |process: HANDLE| -> Result<u32, u32> {
+            let mut token = std::ptr::null_mut();
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+                return Err(GetLastError());
+            }
+            let mut label = [0u64; 16];
+            let mut len = 0;
+            let ok = GetTokenInformation(
+                token,
+                TokenIntegrityLevel,
+                label.as_mut_ptr().cast(),
+                size_of_val(&label) as u32,
+                &mut len,
+            );
+            CloseHandle(token);
+            if ok == 0 {
+                return Err(0);
+            }
+            let sid = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+            let count = u32::from(*GetSidSubAuthorityCount(sid));
+            Ok(*GetSidSubAuthority(sid, count.saturating_sub(1)))
+        };
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            // One that has ended is not above.
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let theirs = level(process);
+        CloseHandle(process);
+        match (theirs, level(GetCurrentProcess())) {
+            (Ok(theirs), Ok(ours)) => theirs > ours,
+            (Err(e), _) => e == ERROR_ACCESS_DENIED,
+            _ => false,
+        }
+    }
+}
+
+/// Whether an app of this PC opens the links that start with this.
+pub fn opens_links(scheme: &str) -> bool {
+    let (scheme, mut name, mut len) = (wide(scheme), [0u16; 260], 260);
+    // SAFETY: the text ends with a zero, and the length is the one of the buffer.
+    unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            scheme.as_ptr(),
+            std::ptr::null(),
+            name.as_mut_ptr(),
+            &mut len,
+        ) == 0
+            && len > 1
+    }
+}
+
+pub fn open_link(link: &str) -> bool {
+    let (open, link) = (wide("open"), wide(link));
+    // SAFETY: the texts end with a zero. Above 32 means that it worked.
+    unsafe {
+        let _ = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            open.as_ptr(),
+            link.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        ) as isize
+            > 32
+    }
+}
+
+/// If this process crashes, Windows shows nothing.
+pub fn die_quietly() {
+    // SAFETY: no pointer.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
+}
+
 pub fn has_library(name: &str) -> bool {
     let name = wide(name);
     // SAFETY: the name ends with a zero, and only the system folder is searched.
@@ -631,6 +809,28 @@ pub fn type_in_window(window: isize, text: &str, ready: impl Fn() -> bool) -> bo
     })
 }
 
+/// What was dictated stays on this PC: Windows must not keep it in its clipboard history, nor send it to other devices.
+/// The third name is for the other clipboard tools that respect it.
+///
+/// # Safety
+/// The clipboard is open, and belongs to this app.
+unsafe fn keep_private() {
+    for name in [
+        "CanIncludeInClipboardHistory",
+        "CanUploadToCloudClipboard",
+        "ExcludeClipboardContentFromMonitorProcessing",
+    ] {
+        let name = wide(name);
+        // SAFETY: the name ends with a zero; a block filled with zeros says no. It belongs to Windows once given.
+        unsafe {
+            let no = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, size_of::<u32>());
+            if !no.is_null() && SetClipboardData(RegisterClipboardFormatW(name.as_ptr()), no).is_null() {
+                GlobalFree(no);
+            }
+        }
+    }
+}
+
 /// Puts a text in the clipboard, as Ctrl + C would.
 pub fn copy(owner: isize, text: &str) -> bool {
     const CF_UNICODETEXT: u32 = 13;
@@ -653,6 +853,7 @@ pub fn copy(owner: isize, text: &str) -> bool {
             std::ptr::copy_nonoverlapping(text.as_ptr(), memory.cast(), text.len());
             GlobalUnlock(block);
             done = EmptyClipboard() != 0 && !SetClipboardData(CF_UNICODETEXT, block).is_null();
+            keep_private();
         }
         if !done && !block.is_null() {
             GlobalFree(block);
@@ -705,5 +906,29 @@ mod tests {
         assert!(!covered(OTHER, &[SMALL, SCREEN]));
         assert!(!covered(SCREEN, &[MAXIMISED, SCREEN]), "the game is hidden");
         assert!(!covered(SCREEN, &[MAXIMISED, SMALL]) && !covered(SCREEN, &[]));
+    }
+
+    #[test]
+    fn a_process_runs_inside_those_that_started_it() {
+        let parents = parents();
+        let me = std::process::id();
+        let mother = parents[&me];
+        assert_eq!(runs_inside(me, mother, &parents), Some(true));
+        assert!(runs_inside(mother, me, &parents) != Some(true) && runs_inside(me, me, &parents) != Some(true));
+        let broken = HashMap::from([(me, 4_000_000_001)]);
+        assert_eq!(runs_inside(me, mother, &broken), None, "the one between them has ended");
+    }
+
+    /// `SAYWHERE_WINDOW=<handle>`, from a program that is not an administrator, over the window of one.
+    #[test]
+    #[ignore = "looks at a real window"]
+    fn sees_what_windows_protects() {
+        let window = std::env::var("SAYWHERE_WINDOW").unwrap().parse().unwrap();
+        let key = unsafe { GetAsyncKeyState(i32::from(VK_SHIFT)) } < 0;
+        println!(
+            "above: {}, itself: {}, shift seen down: {key}",
+            is_above(process_of(window)),
+            is_above(std::process::id())
+        );
     }
 }

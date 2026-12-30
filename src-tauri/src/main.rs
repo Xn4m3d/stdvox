@@ -4,6 +4,7 @@
 mod config;
 mod core;
 mod delivery;
+mod desktop;
 mod engine;
 mod focus;
 mod lang;
@@ -17,6 +18,7 @@ mod routing;
 mod sessions;
 mod sound;
 mod text;
+mod updates;
 mod win;
 
 use crate::config::Material;
@@ -33,8 +35,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 use win::Foreground;
-
-const VULKAN: &str = "vulkan-1.dll";
 
 /// One transparent window; the page draws the glass in it. Room for the rail, the bubble and their shadow.
 const WINDOW: (f64, f64) = (740.0, 560.0);
@@ -383,6 +383,18 @@ impl Shell for Windows {
         }
     }
 
+    fn is_above(&self, window: isize) -> bool {
+        win::is_above(win::process_of(window))
+    }
+
+    fn is_claude(&self, window: isize) -> bool {
+        desktop::in_front(window)
+    }
+
+    fn has_claude(&self) -> bool {
+        desktop::installed()
+    }
+
     fn copy(&mut self, text: &str) -> bool {
         self.window.hwnd().is_ok_and(|w| win::copy(w.0 as isize, text))
     }
@@ -450,6 +462,7 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         moving: None,
         zone: zone.clone(),
     };
+    updates::start(&windows.app);
     let engine = engine::Engine::start(config.language.clone());
     std::thread::spawn(move || Core::new(config, engine, events, windows).run(inbox, warning));
     Ok(())
@@ -458,10 +471,12 @@ fn start(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     let options = MenuItem::with_id(app, "options", "Options", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", options::quit_text(), true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", updates::entry_text(&updates::Status::Unknown), true, None::<&str>)?;
     app.manage(options::Quit(quit.clone()));
+    app.manage(updates::Entry(updates.clone()));
     let mut tray = TrayIconBuilder::new()
         .tooltip("Saywhere")
-        .menu(&Menu::with_items(app, &[&options, &quit])?)
+        .menu(&Menu::with_items(app, &[&options, &updates, &quit])?)
         .show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -478,6 +493,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     })
     .on_menu_event(|app, event| match event.id().as_ref() {
         "options" => options::open(app),
+        "updates" => options::open_at(app, "app"),
         "quit" => app.exit(0),
         _ => {}
     })
@@ -518,13 +534,6 @@ fn unsuitable() -> Option<String> {
             "Saywhere a besoin d'un processeur avec AVX2 (la plupart des PC depuis 2013). Celui-ci ne l'a pas."
         ));
     }
-    // Needed even on the processor. From the system folder only.
-    if !win::has_library(VULKAN) {
-        return Some(say!(
-            "Saywhere needs {VULKAN}, which comes with the driver of the graphics card (AMD, Intel or NVIDIA).\n\nUpdate this driver, then start Saywhere again.",
-            "Saywhere a besoin de {VULKAN}, fourni avec le pilote de la carte graphique (AMD, Intel ou NVIDIA).\n\nMets ce pilote à jour, puis relance Saywhere."
-        ));
-    }
     None
 }
 
@@ -545,8 +554,9 @@ fn check(args: &[String]) -> Result<String, String> {
             .map(|s| format!("{} {:>7} min  {:8} {:10} {}\n", mark(s), s.age_ms / 60_000, s.status, s.host, s.name))
             .collect();
         let started = Instant::now();
-        let typed = match focus::check(window, &config.remotes) {
-            Ok(_) => "yes".to_owned(),
+        let typed = match focus::check(window, win::is_terminal(window), &config.remotes) {
+            Ok(None) => "yes, no session runs inside".to_owned(),
+            Ok(Some(_)) => "yes".to_owned(),
             Err(why) => format!("{why:?}"),
         };
         return Ok(format!(
@@ -599,6 +609,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some(delivery::HELPER_FLAG) => return delivery::helper_main(),
+        Some(engine::PROBE_FLAG) => return engine::probe_main(),
         Some(focus::HELPER_FLAG) => return focus::helper_main(args.get(2)),
         Some("--transcribe" | "--sessions" | "--microphones") => {
             let result = check(&args);
@@ -617,6 +628,9 @@ fn main() {
         .manage(Latest::default())
         .manage(Behind::default())
         .manage(Texts::default())
+        .manage(updates::Updates::default())
+        .manage(options::Page::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             latest,
             behind,
@@ -636,6 +650,10 @@ fn main() {
             options::try_microphone,
             options::hosts,
             options::open_folder,
+            options::wanted_page,
+            updates::updates,
+            updates::check_updates,
+            updates::install_update,
             options::open_licences
         ])
         .setup(start)
@@ -645,6 +663,7 @@ fn main() {
             if matches!(event, tauri::RunEvent::Exit) {
                 models::pause_all();
                 sound::restore();
+                engine::leave();
             }
         });
 }

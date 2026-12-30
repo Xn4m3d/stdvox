@@ -4,11 +4,13 @@ use crate::config::{Compute, Profile, local};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Sender, channel};
-use std::time::Instant;
-use transcribe_cpp::{DeviceType, Model, ModelOptions, RunOptions, Session, SessionOptions, devices, init_backends_default};
+use std::time::{Duration, Instant};
+use transcribe_cpp::{
+    Backend, BackendMask, DeviceType, Model, ModelOptions, RunOptions, Session, SessionOptions, devices, init_backends_default, init_backends_with,
+};
 
 type Done = Box<dyn FnOnce(Result<String, String>) + Send>;
 
@@ -82,7 +84,57 @@ pub struct Computer {
 /// The engine looks for the devices once, and must not be asked for them at the same time.
 fn ready() -> Result<(), String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
-    READY.get_or_init(|| init_backends_default().map_err(|e| e.to_string())).clone()
+    READY
+        .get_or_init(|| {
+            let allowed = if graphics() {
+                BackendMask::ALL
+            } else {
+                eprintln!("the graphics card is left alone, its driver does not work here");
+                BackendMask::for_backend(Backend::Cpu)
+            };
+            init_backends_with(None::<&Path>, allowed).map_err(|e| e.to_string())
+        })
+        .clone()
+}
+
+pub const PROBE_FLAG: &str = "--graphics";
+const PROBED: &str = "ok";
+const VULKAN: &str = "vulkan-1.dll";
+
+/// Whether the driver of the graphics card can be loaded. A broken one ends the program that loads it, without a word:
+/// another process tries it first. Without it, the driver is never touched.
+fn graphics() -> bool {
+    // From the system folder only.
+    if !crate::win::has_library(VULKAN) {
+        return false;
+    }
+    // Still there: the program died while the card was at work. This time without it, the next time it is tried again.
+    if std::fs::remove_file(trying()).is_ok() {
+        return false;
+    }
+    crate::delivery::helper(PROBE_FLAG, &[], "").is_some_and(|said| said.trim() == PROBED)
+}
+
+/// There while a model is being tried on the graphics card.
+fn trying() -> PathBuf {
+    local().join("graphics.trying")
+}
+
+/// The app is about to end by itself: a model being loaded says nothing of the driver.
+pub fn leave() {
+    let _ = std::fs::remove_file(trying());
+}
+
+/// Body of the process that tries the driver.
+pub fn probe_main() {
+    crate::win::die_quietly();
+    // Loaded from the system folder first, so that the engine does not look for it elsewhere.
+    if crate::win::has_library(VULKAN) && init_backends_default().is_ok() {
+        devices();
+        // Drivers go on with their own work for a moment.
+        std::thread::sleep(Duration::from_millis(200));
+        println!("{PROBED}");
+    }
 }
 
 pub fn computer() -> &'static Computer {
@@ -127,6 +179,22 @@ fn ensure<'a>(loaded: &'a mut Option<Loaded>, profile: &Profile, language: &str)
     loaded.as_mut().ok_or_else(|| "no model".into())
 }
 
+/// Leaves its file behind only when the program dies.
+struct Trying;
+
+impl Trying {
+    fn start() -> Self {
+        let _ = std::fs::write(trying(), "");
+        Self
+    }
+}
+
+impl Drop for Trying {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(trying());
+    }
+}
+
 impl Loaded {
     fn new(profile: &Profile, language: &str) -> Result<Self, String> {
         if !profile.model.is_file() {
@@ -143,6 +211,8 @@ impl Loaded {
             Compute::Gpu => all.iter().find(|d| d.device_type == DeviceType::Gpu).or_else(cpu),
             Compute::Cpu => cpu(),
         };
+        let on_card = device.is_some_and(|d| d.device_type == DeviceType::Gpu);
+        let _trying = on_card.then(Trying::start);
         let options = ModelOptions {
             device: device.cloned(),
             ..Default::default()

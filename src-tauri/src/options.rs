@@ -4,7 +4,7 @@ use crate::config::{self, Compute, Config, Material, Profile};
 use crate::core::{Event, Target};
 use crate::models::{self, CATALOG, Model, Plan, Progress};
 use crate::say;
-use crate::{delivery, engine, lang, listen, microphones, sessions, win};
+use crate::{delivery, desktop, engine, lang, listen, microphones, sessions, updates, win};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -28,7 +28,7 @@ impl Settings {
         self.config.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn send(&self, event: Event) {
+    pub fn send(&self, event: Event) {
         let _ = self.events.lock().unwrap_or_else(|e| e.into_inner()).send(event);
     }
 }
@@ -51,6 +51,21 @@ pub struct Look(pub Mutex<(Material, String)>);
 /// The pages never leave the app: what they know could leave with them.
 pub fn stays(url: &tauri::Url) -> bool {
     url.host_str() == Some("tauri.localhost") || tauri::is_dev() && url.host_str() == Some("127.0.0.1")
+}
+
+/// The page to show first, for the window that is about to open or to come back.
+#[derive(Default)]
+pub struct Page(Mutex<Option<&'static str>>);
+
+pub fn open_at(app: &AppHandle, page: &'static str) {
+    *app.state::<Page>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some(page);
+    open(app);
+}
+
+/// Asked by the page when it gets the focus.
+#[tauri::command(async)]
+pub fn wanted_page(page: State<Page>) -> Option<&'static str> {
+    page.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// From any thread but the main one, which has to be free to create the window.
@@ -182,6 +197,8 @@ pub struct Options {
     microphones: Vec<Mic>,
     automatic: Option<String>,
     screens: Vec<Place>,
+    /// The Claude desktop app is installed.
+    claude_app: bool,
     french: bool,
     /// The commands are said in French.
     speaks_french: bool,
@@ -222,6 +239,7 @@ pub fn options(app: AppHandle, settings: State<Settings>) -> Options {
             })
             .collect(),
         screens: screens(&app),
+        claude_app: desktop::installed(),
         first: !config.desk.model.is_file(),
         french: lang::french(),
         speaks_french: config.speaks_french(),
@@ -261,7 +279,7 @@ pub fn set_options(app: AppHandle, settings: State<Settings>, changes: Map<Strin
 #[tauri::command(async)]
 pub fn reset_options(app: AppHandle, settings: State<Settings>) -> Result<(), String> {
     let mut all = config::to_map(&Config::default())?;
-    all.retain(|name, _| !["desk", "game", "remotes", "language", "interface"].contains(&name.as_str()));
+    all.retain(|name, _| !["desk", "game", "remotes", "language", "interface", "replacements"].contains(&name.as_str()));
     let (send, cancel) = config::words(settings.config().speaks_french());
     all.insert("send_words".into(), send.into());
     all.insert("cancel_words".into(), cancel.into());
@@ -294,6 +312,7 @@ fn change(app: &AppHandle, settings: &Settings, mut changes: Map<String, Value>)
     drop(config);
     lang::set(&new.interface);
     let _ = app.state::<Quit>().0.set_text(quit_text());
+    let _ = app.state::<updates::Entry>().0.set_text(updates::entry_text(&updates::status(app)));
     *app.state::<Look>().0.lock().unwrap_or_else(|e| e.into_inner()) = (new.material, new.screen.clone());
     settings.send(Event::Config(Box::new(new)));
     Ok(())

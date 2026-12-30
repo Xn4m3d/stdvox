@@ -1,7 +1,8 @@
 //! The one loop that owns the state. Every other thread only sends it events.
 
-use crate::config::{Config, Doubled, Keep, Press, Profile, Remote, Sound};
+use crate::config::{Config, Desktop, Doubled, Keep, Press, Profile, Remote, Sound};
 use crate::delivery::{self, Outcome};
+use crate::desktop;
 use crate::engine::Engine;
 use crate::focus::{self, Refusal};
 use crate::listen::{self, Ear, MUTED, RATE, Segmenter};
@@ -91,6 +92,8 @@ pub enum Event {
     Shown(u64, Result<(), &'static str>),
     /// One of the last texts was clicked.
     Copy(usize),
+    /// Something the user did not ask for: said when they are free.
+    Notice(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -168,6 +171,11 @@ pub trait Shell {
     fn take_escape(&mut self, with: Option<&str>, alone: bool) -> bool;
     fn sound(&mut self, how: Sound);
     fn copy(&mut self, text: &str) -> bool;
+    /// Windows protects this window from the app, because it runs as administrator.
+    fn is_above(&self, window: isize) -> bool;
+    /// The Claude desktop app, not a terminal.
+    fn is_claude(&self, window: isize) -> bool;
+    fn has_claude(&self) -> bool;
 }
 
 pub struct Core<S: Shell> {
@@ -187,6 +195,10 @@ pub struct Core<S: Shell> {
     /// The shortcut that is down.
     held: Option<Target>,
     can_cancel: bool,
+    /// The window in front runs as administrator. Windows hides the keyboard from the app there: nobody can tell when the
+    /// shortcut is let go, so a second press ends the dictation.
+    above: bool,
+    notice: Option<String>,
     mic: Option<Recorder<Ear>>,
     /// Changes each time a microphone is opened.
     mic_id: u64,
@@ -242,6 +254,8 @@ impl<S: Shell> Core<S> {
             pressed: Instant::now(),
             tapped: None,
             can_cancel: false,
+            above: false,
+            notice: None,
             held: None,
             mic: None,
             mic_id: 0,
@@ -337,7 +351,7 @@ impl<S: Shell> Core<S> {
                 Target::Field => &self.config.field_shortcut,
             };
             // Escape alone stays with a full-screen app, which often needs it.
-            self.can_cancel = self.shell.take_escape(Some(shortcut), self.config.press == Press::Toggle && !self.game);
+            self.can_cancel = self.shell.take_escape(Some(shortcut), !self.holds() && !self.game);
         }
     }
 
@@ -399,7 +413,7 @@ impl<S: Shell> Core<S> {
             Event::Press(target) => self.press(target),
             Event::Release(target) => {
                 self.held = None;
-                if self.config.press == Press::Hold && self.phase == Phase::Listening && target == self.key {
+                if self.holds() && self.phase == Phase::Listening && target == self.key {
                     if self.pressed.elapsed() < DOUBLE && self.can_double() {
                         self.tapped = Some(Instant::now());
                         self.deadline = Some(Instant::now() + DOUBLE);
@@ -450,10 +464,11 @@ impl<S: Shell> Core<S> {
                 if let Some(session) = self.sessions.iter().find(|s| s.sid == sid).cloned() {
                     self.id += 1;
                     self.set(Phase::Rest, None);
-                    let (events, id) = (self.events.clone(), self.id);
-                    std::thread::spawn(move || events.send(Event::Shown(id, crate::focus::show(&session))));
+                    let (events, id, desktop) = (self.events.clone(), self.id, self.config.desktop);
+                    std::thread::spawn(move || events.send(Event::Shown(id, crate::focus::show(&session, desktop))));
                 }
             }
+            Event::Notice(message) => self.notice = Some(message),
             Event::Copy(index) if self.peek => {
                 if let Some(text) = self.recent.get(index) {
                     if self.shell.copy(text) {
@@ -537,7 +552,7 @@ impl<S: Shell> Core<S> {
         if repeated && self.phase == Phase::Listening && target == self.key && self.pressed.elapsed() < DOUBLE && self.can_double() {
             return self.double();
         }
-        if self.config.press == Press::Toggle {
+        if !self.holds() {
             if repeated {
                 return;
             }
@@ -564,7 +579,8 @@ impl<S: Shell> Core<S> {
         self.game = front.is_some_and(|f| f.fullscreen);
         self.playing = self.game || self.shell.playing();
         self.window = front.map(|f| f.window);
-        self.target = target;
+        self.above = self.window.is_some_and(|w| self.shell.is_above(w));
+        self.target = self.aim(target);
         self.key = target;
         self.pressed = Instant::now();
         self.ready = false;
@@ -579,12 +595,26 @@ impl<S: Shell> Core<S> {
             Ok(()) => {
                 self.set(Phase::Listening, Some(MAX_PHRASE));
                 self.engine.prepare(&self.profile(self.playing).clone());
-                if target == Target::Claude {
+                if self.target == Target::Claude {
                     self.ask_sessions();
                     self.look_in_front(front);
                 }
             }
             Err(e) => self.say(say!("Microphone unavailable: {e}", "Micro indisponible : {e}"), true),
+        }
+    }
+
+    /// The shortcut is held while speaking.
+    fn holds(&self) -> bool {
+        self.config.press == Press::Hold && !self.above
+    }
+
+    /// With the Claude app in front, a message for Claude goes into the conversation on screen, for the user to send.
+    fn aim(&self, target: Target) -> Target {
+        if self.window.is_some_and(|w| self.shell.is_claude(w)) {
+            Target::Field
+        } else {
+            target
         }
     }
 
@@ -594,7 +624,7 @@ impl<S: Shell> Core<S> {
 
     /// The second press: same dictation, for the other one. The microphone has been open since the first.
     fn double(&mut self) {
-        self.target = Target::doubled(&self.config).unwrap_or(self.key);
+        self.target = self.aim(Target::doubled(&self.config).unwrap_or(self.key));
         self.pressed = Instant::now();
         self.deadline = Some(Instant::now() + MAX_PHRASE);
         if self.target == Target::Claude {
@@ -689,6 +719,18 @@ impl<S: Shell> Core<S> {
                 );
             };
             let terminal = front.is_some_and(|f| f.terminal);
+            if self.shell.is_above(window) {
+                eprintln!("field: copied, the window runs as administrator");
+                // On one line: pasted into a terminal, each line would be run at once, as administrator.
+                let text = text::one_line(&self.text);
+                return self.hand_over(
+                    &text,
+                    say!(
+                        "This window runs as administrator, only you can write in it. Your text is copied: Ctrl + V",
+                        "Cette fenêtre est en mode administrateur, toi seul peux y écrire. Ton texte est copié : Ctrl + V"
+                    ),
+                );
+            }
             self.set(Phase::Sending, None);
             let (events, id, text, remotes) = (self.events.clone(), self.id, self.text.clone(), self.config.remotes.clone());
             let text = if self.config.space_after { text + " " } else { text };
@@ -718,6 +760,20 @@ impl<S: Shell> Core<S> {
             self.listen_for_commands();
         }
         self.set(Phase::Proposal, Some(self.wait()));
+    }
+
+    /// The user pastes what the app cannot write.
+    fn hand_over(&mut self, text: &str, message: String) {
+        if !self.shell.copy(text) {
+            return self.say(
+                say!("The text could not be copied. {}", "Le texte n'a pas pu être copié. {}", self.retry()),
+                true,
+            );
+        }
+        let text = std::mem::take(&mut self.text);
+        self.say(message, false);
+        self.deadline = Some(Instant::now() + MESSAGE * 2 + reading(&text));
+        self.written = text;
     }
 
     /// How long a proposal waits for an answer.
@@ -806,13 +862,44 @@ impl<S: Shell> Core<S> {
         let session = self.sessions[self.selected].clone();
         self.set(Phase::Sending, None);
         let (events, id, text) = (self.events.clone(), self.id, text::one_line(&self.text));
+        let kind = self.config.desktop;
+        if desktop::is_app(&session) {
+            // Copied first: the app that opens takes the front.
+            if desktop::too_long(kind, &text) && !self.shell.copy(&text) {
+                return self.sent(Outcome::Failed);
+            }
+            std::thread::spawn(move || events.send(Event::Sent(id, desktop::open(kind, &text))));
+            return;
+        }
         std::thread::spawn(move || events.send(Event::Sent(id, delivery::send(&session, &text))));
     }
 
     fn sent(&mut self, outcome: Outcome) {
         let name = self.sessions[self.selected].name.clone();
         let retry = self.retry();
+        if outcome == Outcome::Above {
+            let text = text::one_line(&self.text);
+            return self.hand_over(
+                &text,
+                say!(
+                    "“{name}” runs as administrator, only you can write in it. Your text is copied: Ctrl + V",
+                    "« {name} » est en mode administrateur, toi seul peux y écrire. Ton texte est copié : Ctrl + V"
+                ),
+            );
+        }
         let (message, trouble) = match outcome {
+            Outcome::Above => return,
+            Outcome::Opened => (
+                say!("In the Claude app: read it, then send it", "Dans l'appli Claude : relis, puis envoie"),
+                false,
+            ),
+            Outcome::Pasted => (
+                say!(
+                    "Too long for the Claude app. It is copied: Ctrl + V in the new conversation",
+                    "Trop long pour l'appli Claude. Il est copié : Ctrl + V dans la nouvelle conversation"
+                ),
+                false,
+            ),
             Outcome::Sent => (say!("Sent to “{name}”", "Envoyé à « {name} »"), false),
             Outcome::Queued => (
                 say!(
@@ -906,6 +993,10 @@ impl<S: Shell> Core<S> {
         if let Some(i) = local.or_else(remote).and_then(|sid| self.sessions.iter().position(|s| s.sid == sid)) {
             self.sessions[..=i].rotate_right(1);
         }
+        // Last: the terminals come first. It would open over a full-screen app.
+        if self.config.desktop != Desktop::Off && !self.game && self.shell.has_claude() {
+            self.sessions.push(desktop::row());
+        }
     }
 
     /// The user already has a session in front of them: the message is most likely for it.
@@ -955,6 +1046,10 @@ impl<S: Shell> Core<S> {
             }
             self.playing = self.shell.playing();
             self.follow_mode(self.playing);
+            let free = !self.peek && !self.playing && !front.is_some_and(|f| f.fullscreen);
+            if let Some(message) = self.notice.take_if(|_| free) {
+                self.say(message, false);
+            }
         }
         self.tend_mic();
         // A game has just taken the screen: its Enter key must not validate anything.
@@ -1003,7 +1098,13 @@ impl<S: Shell> Core<S> {
         let row = |i: usize| {
             let s = &self.sessions[i];
             let state = match s.status.as_str() {
-                "idle" => "idle",
+                "idle" | "app" => {
+                    if desktop::is_app(s) {
+                        "app"
+                    } else {
+                        "idle"
+                    }
+                }
                 _ if can_receive(&s.status) => "busy",
                 _ => "waiting",
             };
@@ -1031,7 +1132,7 @@ impl<S: Shell> Core<S> {
             },
             trouble: self.trouble,
             ready: self.ready,
-            hold: self.config.press == Press::Hold,
+            hold: self.holds(),
             can_cancel: self.can_cancel,
             voice: self.config.voice_commands,
             send_word: self.send_word().to_owned(),
@@ -1055,7 +1156,7 @@ fn write(window: isize, terminal: bool, text: &str, remotes: &[Remote]) -> Typin
     if !win::keys_let_go() {
         return Typing::Failed;
     }
-    let checked = match terminal.then(|| focus::check(window, remotes)).transpose() {
+    let checked = match focus::check(window, terminal, remotes) {
         Ok(checked) => checked,
         Err(why) => {
             eprintln!(
@@ -1069,6 +1170,7 @@ fn write(window: isize, terminal: bool, text: &str, remotes: &[Remote]) -> Typin
             return Typing::Refused(why);
         }
     };
+    let terminal = terminal || checked.is_some() || win::is_other_terminal(window);
     let looked = started.elapsed().as_millis();
     // The user has moved on: the text must not land in the middle of something else.
     if looked > TOO_LATE.as_millis() {
@@ -1117,9 +1219,20 @@ mod tests {
         copied: String,
         escape: Option<(String, bool)>,
         sound: Sound,
+        above: bool,
+        claude: bool,
     }
 
     impl Shell for FakeShell {
+        fn is_above(&self, _: isize) -> bool {
+            self.above
+        }
+        fn is_claude(&self, _: isize) -> bool {
+            self.claude
+        }
+        fn has_claude(&self) -> bool {
+            self.claude
+        }
         fn foreground(&self) -> Option<Foreground> {
             Some(Foreground {
                 window: 1,
@@ -1170,6 +1283,8 @@ mod tests {
                 copied: String::new(),
                 escape: None,
                 sound: Sound::Same,
+                above: false,
+                claude: false,
             },
         );
         let session = |i: u32, name: &str| Session {
@@ -1525,10 +1640,77 @@ mod tests {
         core.on(Event::Press(Target::Field));
         assert_ne!(core.phase, Phase::Listening);
         // With two shortcuts, nothing waits.
-        core.config = Config::default();
+        core.config = Config {
+            doubled: Doubled::No,
+            ..Config::default()
+        };
         start(&mut core);
         core.on(Event::Release(Target::Field));
         assert!(core.phase != Phase::Listening && core.tapped.is_none());
+    }
+
+    #[test]
+    fn over_a_window_of_the_administrator_the_text_is_copied() {
+        let (mut core, _rx) = proposal(false);
+        // Set by a press, which would open the real microphone here.
+        (core.shell.above, core.above) = (true, true);
+        core.set(Phase::Listening, None);
+        assert!(!core.view().hold);
+        core.on(Event::Release(Target::Field));
+        assert_eq!(core.phase, Phase::Listening, "Windows cannot tell when the key is up");
+        (core.phase, core.target, core.window) = (Phase::Thinking, Target::Field, Some(1));
+        core.heard(Ok("Relance les tests.".into()));
+        assert!(core.phase == Phase::Message && !core.trouble && core.shell.copied == "Relance les tests.");
+        assert!(core.text.is_empty() && core.view().text == "Relance les tests.");
+        // Same for a session in such a terminal.
+        let (mut core, _rx) = proposal(false);
+        core.set(Phase::Sending, None);
+        core.on(Event::Sent(7, Outcome::Above));
+        assert!(core.shell.copied == "Relance les tests." && core.text.is_empty() && !core.trouble);
+    }
+
+    #[test]
+    fn the_claude_app_comes_last_and_receives_what_is_dictated_in_front_of_it() {
+        let (mut core, _rx) = proposal(false);
+        core.refresh();
+        assert!(!core.sessions.iter().any(desktop::is_app), "not installed");
+        core.shell.claude = true;
+        core.refresh();
+        assert!(core.sessions.last().is_some_and(desktop::is_app));
+        let row = core.sessions.len() - 1;
+        assert!(row >= MAX_ROWS || core.view().rows[row].state == "app", "it never waits for the user");
+        core.config.desktop = Desktop::Off;
+        core.refresh();
+        assert!(!core.sessions.iter().any(desktop::is_app));
+        core.config.desktop = Desktop::Chat;
+        core.game = true;
+        core.refresh();
+        assert!(!core.sessions.iter().any(desktop::is_app), "it would open over the full-screen app");
+        core.window = Some(1);
+        assert_eq!(core.aim(Target::Claude), Target::Field);
+        core.shell.claude = false;
+        assert_eq!(core.aim(Target::Claude), Target::Claude);
+        core.set(Phase::Sending, None);
+        core.on(Event::Sent(7, Outcome::Opened));
+        assert!(core.text.is_empty() && !core.trouble);
+    }
+
+    #[test]
+    fn a_new_version_is_announced_when_the_user_is_free() {
+        let (mut core, _rx) = proposal(false);
+        core.on(Event::Notice("0.2".into()));
+        core.tick();
+        assert_eq!(core.phase, Phase::Proposal);
+        core.set(Phase::Rest, None);
+        core.shell.fullscreen = true;
+        core.tick();
+        assert_eq!(core.phase, Phase::Rest);
+        core.shell.fullscreen = false;
+        core.tick();
+        assert!(core.phase == Phase::Message && core.message == "0.2");
+        core.set(Phase::Rest, None);
+        core.tick();
+        assert_eq!(core.phase, Phase::Rest, "once");
     }
 
     #[test]

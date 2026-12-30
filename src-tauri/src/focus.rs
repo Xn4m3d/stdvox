@@ -1,7 +1,7 @@
 //! Brings the terminal of a session to the front: its window, its tab and, on a remote host, its tmux window.
 
-use crate::config::Remote;
-use crate::delivery::{self, helper};
+use crate::config::{Desktop, Remote};
+use crate::delivery::{self, Outcome, helper};
 use crate::lang::pick;
 use crate::sessions::{Session, can_be_typed_in, list_local, read_local};
 use crate::win;
@@ -30,7 +30,14 @@ fn nowhere() -> &'static str {
 }
 
 /// Returns what to tell the user when it did not work.
-pub fn show(session: &Session) -> Result<(), &'static str> {
+pub fn show(session: &Session, desktop: Desktop) -> Result<(), &'static str> {
+    if crate::desktop::is_app(session) {
+        return if crate::desktop::open(desktop, "") == Outcome::Failed {
+            Err(pick("The Claude app did not open.", "L'appli Claude ne s'est pas ouverte."))
+        } else {
+            Ok(())
+        };
+    }
     let (window, title) = match &session.target {
         None => terminal(session.pid).ok_or_else(nowhere)?,
         Some(target) => remote_terminal(target, session)?,
@@ -91,7 +98,9 @@ impl Checked {
 
 /// Looks at what this terminal shows right now: a dictated digit must never approve a permission. Another session that
 /// waits for one elsewhere does not matter.
-pub fn check(window: isize, remotes: &[Remote]) -> Result<Checked, Refusal> {
+/// Editors and other terminals do not say which session they show: all those that run inside count, and `None` means
+/// that there is none.
+pub fn check(window: isize, terminal_window: bool, remotes: &[Remote]) -> Result<Option<Checked>, Refusal> {
     enum Who<'a> {
         Local(&'a Session),
         Remote(&'a Remote),
@@ -108,11 +117,30 @@ pub fn check(window: isize, remotes: &[Remote]) -> Result<Checked, Refusal> {
         .into_iter()
         .flat_map(win::processes)
         .map(|pid| (pid, known(pid).map_or(Who::Elsewhere, Who::Remote)));
-    let all: Vec<_> = locals.iter().map(|s| (s.pid, Who::Local(s))).chain(connected).collect();
-    let places = std::thread::scope(|scope| {
-        let looks: Vec<_> = all.iter().map(|(pid, _)| scope.spawn(|| terminal(*pid))).collect();
-        looks.into_iter().map(|l| l.join().ok().flatten()).collect::<Vec<_>>()
-    });
+    let mut all: Vec<_> = locals.iter().map(|s| (s.pid, Who::Local(s))).chain(connected).collect();
+    if !terminal_window {
+        let parents = win::parents();
+        let owner = win::process_of(window);
+        // The connections an editor opens for itself say nothing of what is typed in it.
+        let other_terminal = win::is_other_terminal(window);
+        all.retain(|(pid, who)| {
+            !matches!(who, Who::Elsewhere)
+                && win::runs_inside(*pid, owner, &parents)
+                    // It may be here, unless it is seen in another window.
+                    .unwrap_or_else(|| other_terminal && terminal(*pid).is_none())
+        });
+        if all.is_empty() {
+            return Ok(None);
+        }
+    }
+    let places = if terminal_window {
+        std::thread::scope(|scope| {
+            let looks: Vec<_> = all.iter().map(|(pid, _)| scope.spawn(|| terminal(*pid))).collect();
+            looks.into_iter().map(|l| l.join().ok().flatten()).collect::<Vec<_>>()
+        })
+    } else {
+        vec![Some((window, String::new())); all.len()]
+    };
     let mut checked = Checked {
         window,
         title,
@@ -135,7 +163,7 @@ pub fn check(window: isize, remotes: &[Remote]) -> Result<Checked, Refusal> {
             return Err(Refusal::Permission);
         }
     }
-    Ok(checked)
+    Ok(Some(checked))
 }
 
 /// The state of the session with this title or, without any, of all of them.

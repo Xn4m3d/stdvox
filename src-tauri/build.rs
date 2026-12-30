@@ -4,7 +4,7 @@ fn main() {
     if let Ok(sdk) = std::env::var("VULKAN_SDK") {
         println!("cargo:rustc-link-search=native={sdk}\\Lib");
     }
-    // Loaded on first use, so that a PC without it gets an explanation instead of a Windows error (see `main`).
+    // Loaded on first use, so that a PC without it works on its processor (see `engine`).
     println!("cargo:rustc-link-arg-bins=/DELAYLOAD:vulkan-1.dll");
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
     // Declared here, a command is refused to every window that its file in `capabilities` does not name it for.
@@ -28,6 +28,10 @@ fn main() {
         "hosts",
         "open_folder",
         "open_licences",
+        "wanted_page",
+        "updates",
+        "check_updates",
+        "install_update",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands)).expect("failed to run tauri-build");
 }
