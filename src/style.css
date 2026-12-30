@@ -30,6 +30,8 @@ button.line:focus-visible{box-shadow:0 0 0 2px var(--ac) inset}
 .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tx2);font-size:13px}
 .bubble{position:fixed;width:384px;min-height:66px;padding:14px 20px;display:grid;align-content:center;gap:6px}
+/* What it says here has to be read whole: how to get the text back, for example. */
+.bubble>.sub{white-space:normal;overflow-wrap:anywhere}
 .main{font-size:17px}
 .said{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:16;overflow:hidden;overflow-wrap:anywhere}
 .main.live{color:var(--ac)}

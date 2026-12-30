@@ -726,8 +726,8 @@ impl<S: Shell> Core<S> {
                 return self.hand_over(
                     &text,
                     say!(
-                        "This window runs as administrator, only you can write in it. Your text is copied: Ctrl + V",
-                        "Cette fenêtre est en mode administrateur, toi seul peux y écrire. Ton texte est copié : Ctrl + V"
+                        "Your text is copied: press Ctrl + V. Windows lets only you write in this window, which runs as administrator.",
+                        "Ton texte est copié : fais Ctrl + V. Windows ne laisse que toi écrire dans cette fenêtre, ouverte en administrateur."
                     ),
                 );
             }
@@ -882,8 +882,8 @@ impl<S: Shell> Core<S> {
             return self.hand_over(
                 &text,
                 say!(
-                    "“{name}” runs as administrator, only you can write in it. Your text is copied: Ctrl + V",
-                    "« {name} » est en mode administrateur, toi seul peux y écrire. Ton texte est copié : Ctrl + V"
+                    "Your text is copied: press Ctrl + V in “{name}”. Windows lets only you write there, it runs as administrator.",
+                    "Ton texte est copié : fais Ctrl + V dans « {name} ». Windows ne laisse que toi y écrire, elle est ouverte en administrateur."
                 ),
             );
         }
