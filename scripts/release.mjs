@@ -11,6 +11,8 @@ const env = {
   ...process.env,
   // Replaces the flags of `.cargo/config.toml`, hence the first one. The separator lets a path hold a space.
   CARGO_ENCODED_RUSTFLAGS: ['-Ctarget-feature=+crt-static', ...[[homedir(), '~'], [resolve('.'), 'saywhere'], [cargo, 'cargo']].map(([from, to]) => `--remap-path-prefix=${from}=${to}`)].join('\x1f'),
+  // The password of the signing key is only for the signature below, not for every build script of the dependencies.
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: undefined,
   // Read by the C++ compiler, whatever starts it.
   CL: [cargo, target].map((folder) => `/d1trimfile:"${folder}\\\\"`).join(' '),
 };

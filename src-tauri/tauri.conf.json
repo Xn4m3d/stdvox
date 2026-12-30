@@ -17,7 +17,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRBODRCNjE1NTY0QkY2REYKUldUZjlrdFdGYmFFU2c0dW4zZ3hrcXRvY1ltRXU0NFhyRFgxSk5zRW14VXRDbjlHVjVUQmFyRFMK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0MTY0Qjc0NTYzQjYwMzMKUldRellEdFdkRXNXRkpZRnpmZ0lwUWRWR3F5K3ZnSFpWU1kydnJFNWdSL3dVRGFLOGRsRmJBTlEK",
       "endpoints": ["https://github.com/Xn4m3d/saywhere/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
